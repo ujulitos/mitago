@@ -109,7 +109,7 @@ function onPosition(pos, progress) {
   if (!rp.ready) return;
   const mode = rp.view?.mode;
   pending = { bookId: rp.bookId, mode, pos, progress, updatedAt: now };
-  if (rp.bookId && pos?.path !== null) {
+  if (rp.bookId) {
     savePositionMirror(rp.bookId, pos, { progress, mode, updatedAt: now });
   }
   if (rp.bookId) {
@@ -192,6 +192,7 @@ const persistOnExit = () => {
   flushReadingStats();
 };
 document.addEventListener('visibilitychange', () => { if (document.hidden) persistOnExit(); });
+document.addEventListener('freeze', persistOnExit);
 addEventListener('pagehide', persistOnExit);
 addEventListener('beforeunload', persistOnExit);
 
@@ -200,7 +201,7 @@ const READING_EDGE = 24;
 
 // ---- views --------------------------------------------------------------------------
 function syncPendingFromView() {
-  if (!rp.view || !rp.bookId || !rp.ready) return;
+  if (!rp.view || !rp.bookId || !rp.ready || rp.view.impl?.navigating) return;
   // Read position FIRST so ContinuousView runs impl.sync() before progress/atEnd are read.
   const rawPos = rp.view.position;
   const atEnd = Boolean(rp.view.impl?.atEnd);

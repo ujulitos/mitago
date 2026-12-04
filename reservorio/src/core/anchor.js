@@ -54,6 +54,11 @@ const isBlockish = (el) => {
   return d !== 'inline' && d !== 'contents' && d !== 'none';
 };
 
+const hasBox = (el) => {
+  const r = el.getBoundingClientRect();
+  return r.width > 0 || r.height > 0;
+};
+
 function captureTextIn(root, el, edge, key) {
   let base = 0;
   for (const node of textNodes(el)) {
@@ -88,13 +93,13 @@ export function capture(root, edge, key) {
     // If el has direct non-whitespace text nodes mixed with children (e.g. an <img> or <em> inside a <p>),
     // keep el as the target so its own text is searched in document order without computing styles on children.
     if ([...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) break;
-    const kids = [...el.children].filter(isBlockish);
+    const kids = [...el.children].filter((c) => isBlockish(c) && hasBox(c));
     if (!kids.length) break;
     let lo = 0, hi = kids.length - 1, hit = -1;
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
       const r = kids[mid].getBoundingClientRect();
-      if ((r.width || r.height) && key(r) > edge) { hit = mid; hi = mid - 1; } else lo = mid + 1;
+      if (key(r) > edge) { hit = mid; hi = mid - 1; } else lo = mid + 1;
     }
     if (hit < 0) break;
     parentKids = kids;

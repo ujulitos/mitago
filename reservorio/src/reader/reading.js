@@ -524,7 +524,9 @@ async function backToReadingPlace() {
 }
 
 // ------------------------------------------------------------------------------ bookmarks
-const hereMark = () => { const pos = rp.view?.position; return marks.find((m) => samePlace(m.pos, pos)); };
+// Read the current position WITHOUT forcing a heavy DOM capture/sync during UI paint.
+const livePos = () => rp?.view?.impl?.position ?? rp?.position ?? null;
+const hereMark = (pos = livePos()) => (pos ? marks.find((m) => samePlace(m.pos, pos)) : undefined);
 
 async function renderMarks() {
   marks = (await store.listBookmarks(rp.bookId)).sort((a, b) => a.progress - b.progress);
@@ -1262,10 +1264,9 @@ function renderChapterClockMark(now = new Date()) {
   mark.setAttribute('transform', `rotate(${deg.toFixed(2)} 88 88)`);
 }
 
-function paintChapterTime() {
+function paintChapterTime(pos = livePos()) {
   const el = $('chapter-time');
   if (!el || !rp?.view) return;
-  const pos = rp.view.position;
   if (!pos) {
     el.textContent = '';
     chapterRemainingMins = null;
@@ -1418,32 +1419,20 @@ export function onPosition(pos, progress) {
     progress = 1;
     pos = { ...pos, frac: 1 };
   }
-  if (!$('rail').classList.contains('dragging')) paintRail(progress);
+  markToc(pos);
+  paintFolio({ pos, progress });
   const pct = percent(progress);
   const pctText = t('percent', pct);
-  setTextIfChanged($('pct'), pctText);
-  markToc(pos);
-  paintFolio();
   const rail = $('rail');
-  const valStr = String(pct);
-  if (valStr !== lastRailVal) {
-    lastRailVal = valStr;
-    rail.setAttribute('aria-valuenow', valStr);
-  }
   const valText = `${pctText}, ${$('chapter').textContent}`;
   if (valText !== lastRailText) {
     lastRailText = valText;
-    rail.setAttribute('aria-valuetext', valText);
+    rail?.setAttribute('aria-valuetext', valText);
   }
   if (marks.length || $('quick-bookmark')?.getAttribute('aria-pressed') === 'true') markBookmarkState();
-  const fillW = `${(progress * 100).toFixed(3)}%`;
-  if (fillW !== lastBookFillW) {
-    lastBookFillW = fillW;
-    $('book-fill').style.width = fillW;
-  }
 }
 
-function paintChapterPages() {
+function paintChapterPages(pos = livePos()) {
   const el = $('chapter-pages');
   if (!el) return;
   if (!rp?.view || !rp?.book || rp.book.tocPages) { setTextIfChanged(el, ''); return; }
@@ -1454,7 +1443,7 @@ function paintChapterPages() {
     setTextIfChanged(el, a === b ? t('page_of', a, n) : t('folio_spread', a, b, n));
     return;
   }
-  const spine = rp.view.position?.spine ?? 0;
+  const spine = pos?.spine ?? 0;
   const host = impl?.hosts?.[spine];
   const viewEl = impl?.el;
   if (!host || !viewEl) { setTextIfChanged(el, ''); return; }
@@ -1464,26 +1453,29 @@ function paintChapterPages() {
   const total = Math.max(1, Math.ceil(secH / pageH));
   const passed = Math.max(0, (impl.top ?? viewEl.getBoundingClientRect().top) - rect.top);
   let cur = total <= 1 ? 1 : Math.min(total, Math.floor(passed / pageH) + 1);
-  if (impl.atEnd || rp.view.position?.frac >= 0.9995) cur = total;
+  if (impl.atEnd || pos?.frac >= 0.9995) cur = total;
   setTextIfChanged(el, t('page_of', cur, total));
 }
 
 /** Page arrows and page numbers: after a move, or a re-pagination in place. */
-export function paintFolio() {
+export function paintFolio({ pos = livePos(), progress = undefined } = {}) {
   if (!rp.view) return;
   const impl = rp.view.impl;
+  // Batch ALL layout reads BEFORE any style writes to prevent forced synchronous reflows during scroll.
+  const folioTuple = impl?.folio ?? null;
+  const p = progress !== undefined ? progress : rp.view.progress;
+  paintChapterPages(pos);
   if (rp.view.mode === 'paged') {
     $('page-prev').disabled = impl.atStart;
     $('page-next').disabled = impl.atEnd;
   }
-  if (impl?.folio) {
-    const [a, b, n, book] = impl.folio;
+  if (folioTuple) {
+    const [a, b, n, book] = folioTuple;
     const folioText = a === b ? t('footer_page_of', a, n) : t('footer_folio_spread', a, b, n);
     const folioTitle = book ? folioText : a === b ? t('page_of_chapter', a, n) : t('folio_spread_chapter', a, b, n);
     setTextIfChanged($('folio'), folioText);
     if ($('folio').title !== folioTitle) $('folio').title = folioTitle;
   }
-  const p = rp.view.progress;
   const pct = percent(p);
   setTextIfChanged($('pct'), t('percent', pct));
   const fillW = `${(p * 100).toFixed(3)}%`;
@@ -1498,9 +1490,8 @@ export function paintFolio() {
     lastRailVal = valStr;
     rail?.setAttribute('aria-valuenow', valStr);
   }
-  paintChapterPages();
-  pageLine(rp.view.position);
-  paintChapterTime();
+  if (pos) pageLine(pos);
+  paintChapterTime(pos);
   renderTicks();
   if (!$('panel').hidden && $('panel').dataset.pane === 'toc') refreshTocPages();
 }
@@ -1559,7 +1550,7 @@ export async function setupBook() {
   syncMode();
   syncSettings();
   await renderMarks();
-  onPosition(rp.view.position, rp.view.progress); // current chapter, rail, % for the new lists
+  onPosition(livePos() ?? rp.view.position, rp.view.progress); // current chapter, rail, % for the new lists
   lastTop = $('view')?.scrollTop ?? 0;
 }
 
