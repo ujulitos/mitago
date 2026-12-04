@@ -85,11 +85,11 @@ export function capture(root, edge, key) {
   let parentKids = null;
   let parentHit = -1;
   for (;;) {
+    // If el has direct non-whitespace text nodes mixed with children (e.g. an <img> or <em> inside a <p>),
+    // keep el as the target so its own text is searched in document order without computing styles on children.
+    if ([...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) break;
     const kids = [...el.children].filter(isBlockish);
     if (!kids.length) break;
-    // If el also has direct non-whitespace text nodes mixed with block children (e.g. an <img> inside a <p>),
-    // keep el as the target so its own text is searched in document order.
-    if ([...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) break;
     let lo = 0, hi = kids.length - 1, hit = -1;
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;

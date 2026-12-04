@@ -35,7 +35,7 @@ function checkManifest(m) {
  * bookmarks: [], highlights: [], stats: Map, settingKeys: Set }.
  * Books: by id, a book already here is kept. Positions: the newer updatedAt wins.
  * Bookmarks: unique by book + place; highlights by book + start + end. Stats: merged.
- * Settings (global and per book): only those not set here.
+ * Settings (global): only those not set here.
  */
 export function planImport(manifest, local) {
   const m = checkManifest(manifest);
@@ -58,7 +58,6 @@ export function planImport(manifest, local) {
       if (!hlKeys.has(key)) { hlKeys.add(key); plan.highlights.push({ ...h, bookId: id }); }
     }
     if (b.stats) plan.stats.push({ ...mergeStats(local.stats.get(id), { ...b.stats, bookId: id }), bookId: id });
-    if (b.settings !== undefined && !local.settingKeys.has(`book:${id}`)) plan.settings.push({ key: `book:${id}`, value: b.settings });
   }
   for (const [key, value] of Object.entries(m.settings ?? {})) {
     if (!key.startsWith('book:') && !local.settingKeys.has(key)) plan.settings.push({ key, value });

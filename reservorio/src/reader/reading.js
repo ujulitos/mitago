@@ -19,6 +19,7 @@ const SIZES = { min: 12, max: 36, step: 1 };
 const LINE_HEIGHTS = { min: 1.1, max: 2.4, step: 0.05 };
 const MARGIN_V = { min: 10, max: 30, step: 1 };
 const MARGIN_H = { min: 10, max: 60, step: 1 };
+const BRIGHTNESS = { min: 15, max: 100, step: 5, maxDim: 0.82 };
 const WORD_SPACINGS = [0, 0.12, 0.25];
 
 let rp;
@@ -43,6 +44,7 @@ function onViewScroll() {
   lastTop = top;
   if (!$('reading')?.classList.contains('mobile-ui-visible')) return;
   if ($('rail')?.classList.contains('dragging')) return;
+  if ($('brightness-rail')?.classList.contains('dragging')) return;
   if (!$('panel')?.hidden && $('panel')?.dataset.pane === 'settings') return;
   if (delta > 3 && performance.now() - lastInput < 1000) hideChrome();
 }
@@ -233,22 +235,38 @@ function initPanelSwipeClose() {
     }
   }, true);
 
-  panel.addEventListener('touchstart', (e) => {
-    if (state || e.touches.length > 1) return;
-    const t0 = e.changedTouches?.[0] || e.touches?.[0];
-    if (t0) startTrack(t0.clientX, t0.clientY, { touchId: t0.identifier }, e.target);
-  }, { passive: true });
-
-  window.addEventListener('touchmove', (e) => {
+  const onWinTouchMove = (e) => {
     if (!state || state.touchId === null) return;
     const t0 = findTouch(e.changedTouches, state.touchId) || findTouch(e.touches, state.touchId);
     if (!t0) return;
     updateTrack(t0.clientX, t0.clientY, () => { if (e.cancelable) e.preventDefault(); });
-  }, { passive: false });
+    if (!state) detachWinTouchMove();
+  };
+
+  let winTouchMoveAttached = false;
+  const attachWinTouchMove = () => {
+    if (winTouchMoveAttached) return;
+    winTouchMoveAttached = true;
+    window.addEventListener('touchmove', onWinTouchMove, { passive: false });
+  };
+  const detachWinTouchMove = () => {
+    if (!winTouchMoveAttached) return;
+    winTouchMoveAttached = false;
+    window.removeEventListener('touchmove', onWinTouchMove);
+  };
+
+  panel.addEventListener('touchstart', (e) => {
+    if (state || e.touches.length > 1) return;
+    const t0 = e.changedTouches?.[0] || e.touches?.[0];
+    if (t0 && startTrack(t0.clientX, t0.clientY, { touchId: t0.identifier }, e.target)) {
+      attachWinTouchMove();
+    }
+  }, { passive: true });
 
   const onTouchDone = (e) => {
     if (!state || state.touchId === null) return;
     if (!findTouch(e.changedTouches, state.touchId)) return;
+    detachWinTouchMove();
     finishTrack();
   };
   window.addEventListener('touchend', onTouchDone, { passive: true });
@@ -272,6 +290,7 @@ function initPanelSwipeClose() {
   window.addEventListener('pointercancel', onPointerDone);
 
   window.addEventListener('blur', () => {
+    detachWinTouchMove();
     if (state?.active) resetPanelDragState();
     state = null;
   });
@@ -600,38 +619,8 @@ export async function setStyle(partial) {
   rp.view.setStyle(partial);
   syncSettings();
   const { forceColors, ...keep } = rp.view.style;
-  if (partial.marginV !== undefined || partial.marginH !== undefined) {
-    try {
-      const globalStyle = { ...(await store.getSetting('style', {})), marginV: keep.marginV, marginH: keep.marginH };
-      await store.setSetting('style', globalStyle);
-      onConfigChange?.('style');
-    } catch {}
-  }
-  // A book with its own settings keeps them to itself; the global defaults stay untouched.
-  if (rp.ownStyle) {
-    const ownKey = `book:${rp.bookId}`;
-    await store.setSetting(ownKey, { style: keep });
-    onConfigChange?.(ownKey);
-  } else {
-    await store.setSetting('style', keep);
-    onConfigChange?.('style');
-  }
-}
-
-/** "Use these settings for this book only": on = a copy kept for this book; off = back to the global ones. */
-async function setOwnStyle(on) {
-  rp.ownStyle = on;
-  const ownKey = `book:${rp.bookId}`;
-  if (on) {
-    const { forceColors, ...keep } = rp.view.style;
-    await store.setSetting(ownKey, { style: keep });
-    onConfigChange?.(ownKey);
-    syncSettings();
-    return;
-  }
-  await store.deleteSetting(ownKey);
-  onConfigChange?.(ownKey, { deleted: true });
-  await setStyle({ ...READER_DEFAULTS, ...(await store.getSetting('style', {})) });
+  await store.setSetting('style', keep);
+  onConfigChange?.('style');
 }
 
 export function bumpSize(dir) {
@@ -720,7 +709,6 @@ function syncSettings() {
   segs.mode?.set(rp.view?.mode);
   segs.theme?.set(rp.theme ?? 'sepia');
   segs.libTheme?.set(rp.theme ?? 'sepia');
-  $('own-style').setAttribute('aria-checked', String(!!rp.ownStyle));
 }
 
 // ---------------------------------------------------------------------- shortcuts dialog
@@ -936,7 +924,6 @@ function initSettings() {
   segs.mode = radioGroup($('seg-mode'), [['scroll', 'scroll'], ['paged', 'pages']].map(([v, ic]) => ({
     value: v, label: t(`mode_${v}`), content: [icon(ic, 16), el('span', { textContent: t(`mode_${v}`) })],
   })), (v) => rp.setMode(v));
-  $('own-style').addEventListener('click', () => setOwnStyle($('own-style').getAttribute('aria-checked') !== 'true'));
 }
 
 // ----------------------------------------------------------------------------------- rail
@@ -1012,14 +999,172 @@ function initRail() {
   rail.addEventListener('blur', () => { $('rail-tip').hidden = true; });
 }
 
+// ------------------------------------------------------------------------- app brightness
+let appBrightness = BRIGHTNESS.max;
+let brightnessTipTimer = 0;
+
+function clampBrightness(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return BRIGHTNESS.max;
+  return Math.round(Math.min(BRIGHTNESS.max, Math.max(BRIGHTNESS.min, n)));
+}
+
+function applyAppBrightness(value, { persist = false } = {}) {
+  const val = clampBrightness(value);
+  appBrightness = val;
+  if (rp) rp.brightness = val;
+  const norm = (val - BRIGHTNESS.min) / (BRIGHTNESS.max - BRIGHTNESS.min);
+  const dim = val >= BRIGHTNESS.max ? 0 : (1 - norm) * BRIGHTNESS.maxDim;
+  const overlay = $('app-brightness-overlay');
+  if (overlay) {
+    if (dim <= 0.001) {
+      overlay.classList.remove('active');
+      overlay.style.opacity = '0';
+    } else {
+      overlay.classList.add('active');
+      overlay.style.opacity = dim.toFixed(4);
+    }
+  }
+  const pct = (norm * 100).toFixed(2);
+  const fill = $('brightness-fill');
+  const thumb = $('brightness-thumb');
+  const rail = $('brightness-rail');
+  if (fill) fill.style.height = `${pct}%`;
+  if (thumb) thumb.style.bottom = `${pct}%`;
+  if (rail) {
+    rail.setAttribute('aria-valuenow', String(val));
+    rail.setAttribute('aria-valuetext', t('percent', val));
+  }
+  if (persist && store) {
+    store.setSetting('brightness', val);
+    onConfigChange?.('brightness');
+  }
+  return val;
+}
+
+function showBrightnessTip(val, { autoHideMs = 0 } = {}) {
+  const tip = $('brightness-tip');
+  const rail = $('brightness-rail');
+  const track = $('brightness-track');
+  if (!tip || !rail || !track) return;
+  clearTimeout(brightnessTipTimer);
+  brightnessTipTimer = 0;
+  tip.textContent = t('percent', val);
+  const norm = (val - BRIGHTNESS.min) / (BRIGHTNESS.max - BRIGHTNESS.min);
+  const tr = track.getBoundingClientRect();
+  const rr = rail.getBoundingClientRect();
+  const relTop = (tr.top - rr.top) + (1 - norm) * tr.height;
+  tip.style.top = `${Math.round(relTop)}px`;
+  tip.hidden = false;
+  if (autoHideMs > 0) {
+    brightnessTipTimer = setTimeout(() => {
+      brightnessTipTimer = 0;
+      if (!rail.classList.contains('dragging')) tip.hidden = true;
+    }, autoHideMs);
+  }
+}
+
+function hideBrightnessTip() {
+  clearTimeout(brightnessTipTimer);
+  brightnessTipTimer = 0;
+  const tip = $('brightness-tip');
+  if (tip) tip.hidden = true;
+}
+
+function initBrightnessRail() {
+  const rail = $('brightness-rail');
+  const track = $('brightness-track');
+  if (!rail || !track) return;
+
+  const upIcon = $('brightness-icon-up');
+  const downIcon = $('brightness-icon-down');
+  if (upIcon && !upIcon.hasChildNodes()) upIcon.append(icon('sun', 15));
+  if (downIcon && !downIcon.hasChildNodes()) downIcon.append(icon('sunDim', 14));
+  labelled(rail, t('brightness'));
+
+  // Apply synchronously from localStorage cache to prevent brightness flash on load
+  try {
+    const cached = localStorage.getItem('rp-setting:brightness');
+    if (cached !== null) applyAppBrightness(JSON.parse(cached));
+    else applyAppBrightness(BRIGHTNESS.max);
+  } catch {
+    applyAppBrightness(BRIGHTNESS.max);
+  }
+  store.getSetting('brightness', BRIGHTNESS.max).then((saved) => {
+    applyAppBrightness(saved);
+  }).catch(() => {});
+
+  const valueFromY = (clientY) => {
+    const r = track.getBoundingClientRect();
+    const norm = Math.min(1, Math.max(0, (r.bottom - clientY) / (r.height || 1)));
+    return clampBrightness(BRIGHTNESS.min + norm * (BRIGHTNESS.max - BRIGHTNESS.min));
+  };
+
+  let activePointerId = null;
+
+  rail.addEventListener('pointerdown', (e) => {
+    if (!rp.view || !$('reading')?.classList.contains('mobile-ui-visible')) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    activePointerId = e.pointerId;
+    try { rail.setPointerCapture(e.pointerId); } catch {}
+    rail.classList.add('dragging');
+    const val = applyAppBrightness(valueFromY(e.clientY));
+    showBrightnessTip(val);
+  });
+
+  rail.addEventListener('pointermove', (e) => {
+    if (!rail.classList.contains('dragging') || e.pointerId !== activePointerId) return;
+    e.preventDefault();
+    const val = applyAppBrightness(valueFromY(e.clientY));
+    showBrightnessTip(val);
+  });
+
+  const endDrag = (e) => {
+    if (!rail.classList.contains('dragging')) return;
+    if (e && activePointerId !== null && e.pointerId !== activePointerId) return;
+    activePointerId = null;
+    rail.classList.remove('dragging');
+    hideBrightnessTip();
+    applyAppBrightness(appBrightness, { persist: true });
+  };
+  rail.addEventListener('pointerup', endDrag);
+  rail.addEventListener('pointercancel', endDrag);
+  rail.addEventListener('click', (e) => e.stopPropagation());
+
+  rail.addEventListener('keydown', (e) => {
+    const step = BRIGHTNESS.step;
+    const to = {
+      ArrowUp: appBrightness + step,
+      ArrowRight: appBrightness + step,
+      ArrowDown: appBrightness - step,
+      ArrowLeft: appBrightness - step,
+      PageUp: appBrightness + step * 3,
+      PageDown: appBrightness - step * 3,
+      Home: BRIGHTNESS.min,
+      End: BRIGHTNESS.max,
+    }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const val = applyAppBrightness(to, { persist: true });
+    showBrightnessTip(val, { autoHideMs: 900 });
+  });
+
+  rail.addEventListener('blur', hideBrightnessTip);
+}
+
 let lastTicksKey = '';
+let lastTicksSizesRef = null;
 function renderTicks() {
   if (!rp?.book || !$('ticks')) return;
   const sizes = sizesOf();
   const toc = rp.book.toc || [];
-  const key = `${rp.bookId}|${rp.view?.mode}|${toc.length}|${sizes.join(',')}`;
-  if (key === lastTicksKey) return;
-  lastTicksKey = key;
+  const metaKey = `${rp.bookId}|${rp.view?.mode}|${toc.length}|${sizes.length}`;
+  if (metaKey === lastTicksKey && sizes === lastTicksSizesRef) return;
+  lastTicksKey = metaKey;
+  lastTicksSizesRef = sizes;
   ticks = chapterTicks(toc, sizes);
   $('ticks').replaceChildren(...ticks.map((k) => el('i', { style: `left:${(k.at * 100).toFixed(3)}%` })));
 }
@@ -1106,19 +1251,21 @@ function paintChapterTime() {
   let mins = 0;
   if (wordsInChapter && wordsInChapter > 0) {
     const wordsLeft = Math.round(wordsInChapter * fracRemaining);
-    mins = Math.ceil(wordsLeft / 220);
+    mins = Math.ceil(wordsLeft / 200);
   } else if (rp.view.mode === 'paged' && chapterFol) {
     const [, b, n] = chapterFol;
     mins = Math.max(0, n - b);
   } else {
     const size = rp.book?._spineMetrics?.[spineIndex]?.chars ?? rp.book?.spine?.[spineIndex]?.size ?? 12000;
     const bytesLeft = Math.round(size * fracRemaining);
-    mins = Math.ceil((bytesLeft / 6) / 220);
+    mins = Math.ceil((bytesLeft / 6) / 200);
   }
 
   mins = Math.max(1, mins);
-  chapterRemainingMins = mins;
-  renderChapterClockMark();
+  if (mins !== chapterRemainingMins) {
+    chapterRemainingMins = mins;
+    renderChapterClockMark();
+  }
   const nextText = mins < 60
     ? t('time_left_chapter', mins)
     : t('time_left_chapter_hours', Math.floor(mins / 60), mins % 60);
@@ -1321,6 +1468,7 @@ export function teardownReadingView() {
   $('reading')?.classList.remove('mobile-ui-visible');
   tocCurrent = -1;
   lastTicksKey = '';
+  lastTicksSizesRef = null;
   lastPaintPct = '';
   lastBookFillW = '';
   lastRailVal = '';
@@ -1342,6 +1490,8 @@ export function teardownReadingView() {
   if ($('search-fill')) $('search-fill').style.width = '';
   if ($('rail-thumb')) $('rail-thumb').style.left = '';
   if ($('rail')) $('rail').removeAttribute('aria-valuenow');
+  $('brightness-rail')?.classList.remove('dragging');
+  hideBrightnessTip();
   lastFocus = null;
 }
 
@@ -1490,7 +1640,7 @@ export function initReading(state, deps) {
   });
   $('reading').addEventListener('click', (e) => {
     if (overlayWasOpen) return;
-    if (e.target.closest('#bar, #rail, #clock-widget, #page-prev, #page-next, #panel, #settings, #hl-bar, #quick-theme, #quick-bookmark')) return;
+    if (e.target.closest('#bar, #rail, #brightness-rail, #clock-widget, #page-prev, #page-next, #panel, #settings, #hl-bar, #quick-theme, #quick-bookmark')) return;
     if (Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY) > 12) return;
     const sel = window.getSelection?.();
     if (sel && !sel.isCollapsed && String(sel).trim().length > 0) return;
@@ -1501,4 +1651,5 @@ export function initReading(state, deps) {
   initSettings();
   initKeys();
   initRail();
+  initBrightnessRail();
 }

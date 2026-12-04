@@ -54,7 +54,7 @@ export async function importLibrary(store, file, estimate) {
   }
   const present = (id) => added.has(id) || books.some((b) => b.id === id);
   const keep = (list) => list.filter((r) => present(r.bookId));
-  const settingFor = (s) => !s.key.startsWith('book:') || present(s.key.slice(5));
+  const settingFor = (s) => !s.key.startsWith('book:');
   const marks = keep(plan.bookmarks);
   const hls = keep(plan.highlights);
   const tx = store.db.transaction(['positions', 'bookmarks', 'highlights', 'stats', 'settings'], 'readwrite');

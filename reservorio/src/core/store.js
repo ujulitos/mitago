@@ -7,7 +7,7 @@
 //   files     { id, blob }                       (kept apart so listing never touches blobs)
 //   positions { bookId, pos, progress, mode, updatedAt }
 //   bookmarks { id (auto), bookId, pos, progress, label, createdAt }   index: bookId
-//   settings  { key, value }                    'book:<id>' = that book's own text settings
+//   settings  { key, value }                    global reader settings
 //   highlights { id (auto), bookId, start, end, text, note, color, progress, createdAt, updatedAt }   index: bookId   (v2)
 //   stats     { bookId, ms, days: { <localDay>: ms }, firstAt, lastAt }                                             (v2)
 

@@ -178,12 +178,14 @@ const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
  * never what it centres or sets flush to the other side (titles, poems, signatures).
  */
 function markJustify(root) {
+  const toMark = [];
   for (const el of root.querySelectorAll('p, li, dd, blockquote, div')) {
     if (el.tagName === 'DIV' && ![...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) continue;
     const cs = getComputedStyle(el);
     const a = cs.textAlign;
-    if (a === 'start' || a === 'justify' || a === (cs.direction === 'rtl' ? 'right' : 'left')) el.setAttribute('data-rp-j', '');
+    if (a === 'start' || a === 'justify' || a === (cs.direction === 'rtl' ? 'right' : 'left')) toMark.push(el);
   }
+  for (const el of toMark) el.setAttribute('data-rp-j', '');
 }
 
 /** Resolve a {spine, id} fragment target into a precise position inside root. */
@@ -226,6 +228,10 @@ class ContinuousView {
     // frame of a scroll (the scroll-mode stutter), so restore puts it back exactly here.
     this.line = 0;
     this.knownTop = 0; // scrollTop at the last capture/restore; anything else = the user moved
+    this.exactAnchored = true; // false while actively scrolling (fast frac tracking until settle)
+    this.scrollRaf = 0;
+    this.settleTimer = 0;
+    this.scrolling = false;
     this.stats = { materialized: 0, evicted: 0, maxLive: 0, corrections: 0 };
 
     el.classList.add('rp-scroll-view');
@@ -249,12 +255,31 @@ class ContinuousView {
     }, { root: el, rootMargin: `${this.margin * 100}% 0px` });
     for (const h of this.hosts) this.io.observe(h);
 
-    let raf = 0;
-    this.onScroll = () => {
+    const onScrollSettled = () => {
+      this.settleTimer = 0;
+      this.scrolling = false;
+      if (!this.hosts) return;
       this.sync();
-      if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (this.hosts) this.evict(); });
+      this.evict();
+    };
+    this.onScroll = () => {
+      this.scrolling = true;
+      this.exactAnchored = false;
+      if (!this.scrollRaf) {
+        this.scrollRaf = requestAnimationFrame(() => {
+          this.scrollRaf = 0;
+          if (this.hosts) this.syncFast();
+        });
+      }
+      clearTimeout(this.settleTimer);
+      this.settleTimer = setTimeout(onScrollSettled, 160);
+    };
+    this.onScrollEnd = () => {
+      clearTimeout(this.settleTimer);
+      onScrollSettled();
     };
     el.addEventListener('scroll', this.onScroll, { passive: true });
+    el.addEventListener('scrollend', this.onScrollEnd, { passive: true });
     // Viewport resize: scale unmeasured placeholders and re-anchor only when width changes.
     // On phones, browser toolbars hiding/showing during scroll changes clientHeight without
     // changing width or wrapping; calling restore() there cancels momentum and jumps scrollTop.
@@ -274,18 +299,26 @@ class ContinuousView {
     // Live section resize (late image decode, font load) above or at the anchor: keep the anchor still.
     this.hostRO = new ResizeObserver((entries) => {
       const curSpine = this.position?.spine ?? 0;
-      let changedAbove = false;
+      let aboveDelta = 0;
+      let curChanged = false;
       for (const entry of entries) {
         const h = entry.target;
         if (!h.rp?.live) continue;
         const nextH = entry.borderBoxSize?.[0]?.blockSize ?? h.getBoundingClientRect().height;
         const prevH = h.rp.height;
         if (prevH !== null && Math.abs(nextH - prevH) >= 1) {
+          const sp = Number(h.dataset.spine);
+          if (sp < curSpine) aboveDelta += (nextH - prevH);
+          else if (sp === curSpine) curChanged = true;
           h.rp.height = nextH;
-          if (Number(h.dataset.spine) <= curSpine) changedAbove = true;
         }
       }
-      if (changedAbove) {
+      if (Math.abs(aboveDelta) >= 1) {
+        this.el.scrollTop += aboveDelta;
+        this.knownTop = this.el.scrollTop;
+        this.stats.corrections++;
+      }
+      if (curChanged && !this.scrolling) {
         this.sync();
         this.restore();
       }
@@ -326,11 +359,31 @@ class ContinuousView {
     return hit;
   }
 
-  /** Re-capture the anchor if the user scrolled since we last looked. Call before any layout change. */
-  sync() {
+  /** Lightweight per-frame position update while scrolling (zero getComputedStyle / Range layout reads). */
+  syncFast() {
     if (this.el.scrollTop === this.knownTop) return;
+    if (this.el.scrollTop <= 1) {
+      this.position = { ...START };
+    } else {
+      const i = this.hostAtTop();
+      const host = this.hosts[i];
+      const edge = this.top + 1;
+      const r = host.getBoundingClientRect();
+      const isEnd = (i === this.hosts.length - 1) && this.atEnd;
+      const frac = isEnd ? 1 : (r.height ? clamp01((edge - r.top) / r.height) : 0);
+      this.position = { spine: i, path: null, offset: 0, frac };
+    }
+    this.knownTop = this.el.scrollTop;
+    this.exactAnchored = false;
+    this.ctx.emit(this.position);
+  }
+
+  /** Re-capture the exact DOM anchor if the user scrolled since we last captured. Call before any layout change. */
+  sync() {
+    if (this.el.scrollTop === this.knownTop && this.exactAnchored) return;
     this.position = this.capture();
     this.knownTop = this.el.scrollTop;
+    this.exactAnchored = true;
     this.ctx.emit(this.position);
   }
 
@@ -367,6 +420,7 @@ class ContinuousView {
     const delta = y - this.top;
     if (Math.abs(delta) >= 0.5) { this.el.scrollTop += delta; this.stats.corrections++; }
     this.knownTop = this.el.scrollTop;
+    this.exactAnchored = !!pos.path;
   }
 
   load(i) { return this.ctx.load(i); }
@@ -379,7 +433,9 @@ class ContinuousView {
     host.rp.loading = (async () => {
       const { wrap, sheets } = await this.load(i);
       if (!this.hosts) return; // destroyed meanwhile
-      this.sync();
+      const curSpine = this.hostAtTop();
+      const prevHeight = host.getBoundingClientRect().height;
+      if (i === curSpine) this.sync();
       host.shadowRoot.adoptedStyleSheets = [...sheets, ...this.ctx.sheets];
       host.shadowRoot.replaceChildren(wrap.cloneNode(true));
       markJustify(host.shadowRoot.firstElementChild);
@@ -395,7 +451,6 @@ class ContinuousView {
         this.pxPerUnit = this.measured.px / this.measured.weight;
         this.measured.count++;
         // Re-estimate unmeasured placeholders below the anchor so total pages and scroll range stay accurate.
-        const curSpine = this.position?.spine ?? 0;
         let scaled = false;
         for (const [j, x] of this.hosts.entries()) {
           if (j > curSpine && x.rp.height === null && !x.rp.live) {
@@ -407,12 +462,22 @@ class ContinuousView {
       }
       host.rp.height = h;
       this.hostRO.observe(host);
-      if (i <= (this.position?.spine ?? 0)) this.restore();
+      if (i < curSpine) {
+        const delta = h - prevHeight;
+        if (Math.abs(delta) >= 0.5) {
+          this.el.scrollTop += delta;
+          this.knownTop = this.el.scrollTop;
+          this.stats.corrections++;
+        }
+      } else if (i === curSpine) {
+        this.restore();
+      }
       // The anchor was captured over this section's placeholder (coarse frac):
       // pin it to the character now at the top, or a restyle would drift.
-      if (i === this.position?.spine && !this.position.path) {
+      if (i === this.position?.spine && !this.position.path && !this.scrolling) {
         this.position = this.capture();
         this.knownTop = this.el.scrollTop;
+        this.exactAnchored = true;
         this.ctx.emit(this.position);
       }
       this.stats.maxLive = Math.max(this.stats.maxLive, this.hosts.filter((x) => x.rp.live).length);
@@ -422,7 +487,6 @@ class ContinuousView {
 
   /** Drop far-away sections back to placeholders of their measured height. */
   evict() {
-    this.sync();
     const vh = this.el.clientHeight;
     const top = this.top;
     for (const host of this.hosts) {
@@ -464,6 +528,7 @@ class ContinuousView {
       this.el.scrollTop = 0;
       this.position = { ...START };
       this.knownTop = this.el.scrollTop;
+      this.exactAnchored = true;
       this.ctx.emit(this.position);
       return;
     }
@@ -474,6 +539,7 @@ class ContinuousView {
       this.el.scrollTop = Math.max(0, this.el.scrollHeight - this.el.clientHeight);
       this.position = { ...this.capture(), spine: last, path: null, offset: 0, frac: 1 };
       this.knownTop = this.el.scrollTop;
+      this.exactAnchored = true;
       this.ctx.emit(this.position);
       return;
     }
@@ -482,8 +548,15 @@ class ContinuousView {
   }
 
   async goTo(pos) {
+    cancelAnimationFrame(this.scrollRaf);
+    this.scrollRaf = 0;
+    clearTimeout(this.settleTimer);
+    this.settleTimer = 0;
+    this.scrolling = false;
     this.position = pos;
     this.line = 0;
+    this.knownTop = this.el.scrollTop;
+    this.exactAnchored = true;
     await this.materialize(pos.spine);
     if (!this.hosts) return;
     const root = this.hosts[pos.spine].shadowRoot.firstElementChild;
@@ -492,6 +565,7 @@ class ContinuousView {
     // A coarse target (progress jump, saved from a placeholder) becomes precise once laid out.
     if (!this.position.path && root) this.position = { ...this.capture(), frac: pos.frac ?? 0 };
     this.knownTop = this.el.scrollTop;
+    this.exactAnchored = true;
     this.ctx.emit(this.position);
   }
 
@@ -535,10 +609,13 @@ class ContinuousView {
   }
 
   destroy() {
+    cancelAnimationFrame(this.scrollRaf);
+    clearTimeout(this.settleTimer);
     this.io.disconnect();
     this.viewRO.disconnect();
     this.hostRO.disconnect();
     this.el.removeEventListener('scroll', this.onScroll);
+    this.el.removeEventListener('scrollend', this.onScrollEnd);
     this.el.classList.remove('rp-scroll-view');
     this.el.replaceChildren();
     this.el.scrollTop = 0;

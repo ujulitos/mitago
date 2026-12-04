@@ -277,6 +277,17 @@
         <button id="page-prev" class="page-btn prev" type="button" hidden></button>
         <button id="page-next" class="page-btn next" type="button" hidden></button>
 
+        <!-- Vertical app-only brightness slider on the left side of the reading area -->
+        <div id="brightness-rail" class="brightness-rail" role="slider" tabindex="0" aria-orientation="vertical" aria-valuemin="15" aria-valuemax="100" aria-valuenow="100">
+            <span id="brightness-icon-up" class="brightness-icon brightness-icon-up" aria-hidden="true"></span>
+            <div class="brightness-track" id="brightness-track">
+                <div class="brightness-fill" id="brightness-fill"></div>
+                <div class="brightness-thumb" id="brightness-thumb"></div>
+            </div>
+            <span id="brightness-icon-down" class="brightness-icon brightness-icon-down" aria-hidden="true"></span>
+            <div class="brightness-tip" id="brightness-tip" hidden></div>
+        </div>
+
         <footer id="reading-foot" class="reading-foot">
             <div id="foot-margin" class="foot-margin" aria-hidden="true"></div>
             <div id="rail" class="rail" role="slider" tabindex="0" aria-orientation="horizontal" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
@@ -410,10 +421,6 @@
                     <div class="segmented wide three" role="radiogroup" aria-labelledby="lbl-turn" id="seg-turn"></div>
                 </div>
                 <div class="set-row">
-                    <span class="set-label" id="lbl-own" data-i18n="book_only"></span>
-                    <button id="own-style" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="lbl-own"></button>
-                </div>
-                <div class="set-row">
                     <button id="btn-keys" class="tool" type="button" data-i18n="keyboard_shortcuts"></button>
                 </div>
             </div>
@@ -485,6 +492,8 @@
             <span id="loading-text" class="loading-text"></span>
         </div>
     </div>
+
+    <div id="app-brightness-overlay" class="app-brightness-overlay" aria-hidden="true"></div>
 
     <!-- WebApp Scripts: Service Worker & Sync -->
     <script>

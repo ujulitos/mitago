@@ -1886,26 +1886,42 @@ function initDrawerEdgeSwipe() {
     return null;
   };
 
-  window.addEventListener('touchstart', (e) => {
-    if (state || e.touches.length > 1) return;
-    const t0 = e.changedTouches?.[0] || e.touches?.[0];
-    if (!t0) return;
-    const mode = (!drawer.hidden && drawer.classList.contains('open')) ? 'close' : 'open';
-    startTrack(t0.clientX, t0.clientY, mode, { touchId: t0.identifier }, e.target);
-  }, { passive: true });
-
-  window.addEventListener('touchmove', (e) => {
+  const onWinTouchMove = (e) => {
     if (!state || state.touchId === null) return;
     const t0 = findTouch(e.changedTouches, state.touchId) || findTouch(e.touches, state.touchId);
     if (!t0) return;
     updateTrack(t0.clientX, t0.clientY, () => {
       if (e.cancelable) e.preventDefault();
     });
-  }, { passive: false });
+    if (!state) detachWinTouchMove();
+  };
+
+  let winTouchMoveAttached = false;
+  const attachWinTouchMove = () => {
+    if (winTouchMoveAttached) return;
+    winTouchMoveAttached = true;
+    window.addEventListener('touchmove', onWinTouchMove, { passive: false });
+  };
+  const detachWinTouchMove = () => {
+    if (!winTouchMoveAttached) return;
+    winTouchMoveAttached = false;
+    window.removeEventListener('touchmove', onWinTouchMove);
+  };
+
+  window.addEventListener('touchstart', (e) => {
+    if (state || e.touches.length > 1) return;
+    const t0 = e.changedTouches?.[0] || e.touches?.[0];
+    if (!t0) return;
+    const mode = (!drawer.hidden && drawer.classList.contains('open')) ? 'close' : 'open';
+    if (startTrack(t0.clientX, t0.clientY, mode, { touchId: t0.identifier }, e.target)) {
+      attachWinTouchMove();
+    }
+  }, { passive: true });
 
   const onTouchDone = (e) => {
     if (!state || state.touchId === null) return;
     if (!findTouch(e.changedTouches, state.touchId)) return;
+    detachWinTouchMove();
     finishTrack();
   };
   window.addEventListener('touchend', onTouchDone, { passive: true });
@@ -1931,6 +1947,7 @@ function initDrawerEdgeSwipe() {
   window.addEventListener('pointercancel', onPointerDone);
 
   window.addEventListener('blur', () => {
+    detachWinTouchMove();
     if (state?.active) {
       drawer.classList.remove('dragging');
       resetInline();
@@ -2094,23 +2111,36 @@ function initLibScrollbar() {
     scheduleMove(touch.clientY);
   };
 
+  let winTouchMoveAttached = false;
+  const attachWinTouchMove = () => {
+    if (winTouchMoveAttached) return;
+    winTouchMoveAttached = true;
+    window.addEventListener('touchmove', onTouchMove, { passive: false });
+  };
+  const detachWinTouchMove = () => {
+    if (!winTouchMoveAttached) return;
+    winTouchMoveAttached = false;
+    window.removeEventListener('touchmove', onTouchMove);
+  };
+
   const onTouchEnd = (e) => {
     if (dragMode !== 'touch') return;
     if (activeTouchId !== null && !findTouchById(e.changedTouches, activeTouchId)) return;
+    detachWinTouchMove();
     finishDrag();
   };
 
-  // Native touch listeners with passive:false prevent iOS Safari / Android Chrome from stealing the vertical drag
+  // Native touch listeners with passive:false on the rail only (window listener attached only during active drag)
   sb.addEventListener('touchstart', (e) => {
     const touch = e.changedTouches?.[0] || e.touches?.[0];
     if (!touch) return;
     if (e.cancelable) e.preventDefault();
     e.stopPropagation();
     beginDrag(touch.clientY, 'touch', { touchId: touch.identifier });
+    if (dragging) attachWinTouchMove();
   }, { passive: false });
 
   sb.addEventListener('touchmove', onTouchMove, { passive: false });
-  window.addEventListener('touchmove', onTouchMove, { passive: false });
   sb.addEventListener('touchend', onTouchEnd, { passive: true });
   window.addEventListener('touchend', onTouchEnd, { passive: true });
   sb.addEventListener('touchcancel', onTouchEnd, { passive: true });

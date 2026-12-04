@@ -217,7 +217,7 @@ function closeReading() {
   section = null;
   lastReportedCatBook = null;
   lastReportedCat = null;
-  Object.assign(rp, { view: null, loader: null, book: null, bookId: null, index: null, ready: false, kept: undefined, ownStyle: false, position: null, progress: 0 });
+  Object.assign(rp, { view: null, loader: null, book: null, bookId: null, index: null, ready: false, kept: undefined, position: null, progress: 0 });
   syncReadingTickTimer();
 }
 
@@ -284,13 +284,8 @@ async function show(book, id, { push = false, meta = null } = {}) {
     }
   } catch {}
   const forceColors = applyReadingTheme(await store.getSetting('theme', null));
-  // This book's own text settings (P1-4) replace the global ones entirely.
-  const own = await store.getSetting(`book:${id}`, null);
-  rp.ownStyle = !!own?.style;
   const globalStyle = (await store.getSetting('style', {})) || {};
-  const rawStyle = { ...READER_DEFAULTS, ...globalStyle, ...(own?.style ?? {}) };
-  if (globalStyle.marginV !== undefined) rawStyle.marginV = globalStyle.marginV;
-  if (globalStyle.marginH !== undefined) rawStyle.marginH = globalStyle.marginH;
+  const rawStyle = { ...READER_DEFAULTS, ...globalStyle };
   const mvNum = Number(rawStyle.marginV);
   rawStyle.marginV = (!Number.isFinite(mvNum) || mvNum > 30 || mvNum < 10) ? 10 : mvNum;
   const mhNum = Number(rawStyle.marginH);
@@ -790,7 +785,7 @@ if (isAppleTouch) {
     if (e.touches.length !== 1) return;
     const x = e.touches[0].clientX;
     if (x > 20 && x < window.innerWidth - 20) return;
-    if (e.target?.closest?.('button, a, input, select, textarea, label, [role="button"], .books.books-row, #rail, #lib-scrollbar')) return;
+    if (e.target?.closest?.('button, a, input, select, textarea, label, [role="button"], .books.books-row, #rail, #brightness-rail, #lib-scrollbar')) return;
     e.preventDefault();
   }, { passive: false });
 }
