@@ -263,6 +263,7 @@ class ContinuousView {
       this.evict();
     };
     this.onScroll = () => {
+      if (this.el.scrollTop === this.knownTop) return;
       this.scrolling = true;
       this.exactAnchored = false;
       if (!this.scrollRaf) {
@@ -413,10 +414,22 @@ class ContinuousView {
     const pos = this.position;
     const host = this.hosts?.[pos.spine];
     if (!host) return;
+    if (pos.spine === 0 && (pos.frac ?? 0) <= 0 && (!pos.path || (pos.path.length === 0 && !pos.offset && !(pos.inner > 0)))) {
+      if (this.el.scrollTop !== 0) { this.el.scrollTop = 0; this.stats.corrections++; }
+      this.knownTop = this.el.scrollTop;
+      this.exactAnchored = true;
+      return;
+    }
     const root = host.shadowRoot.firstElementChild;
     let y;
-    if (host.rp.live && root && pos.path) { const r = locate(root, pos); y = r.top + this.line * r.height; }
-    else { const r = host.getBoundingClientRect(); y = r.top + (pos.frac ?? 0) * r.height; }
+    if (host.rp.live && root && pos.path && (pos.path.length > 0 || pos.offset > 0 || (pos.inner ?? 0) > 0)) {
+      const r = locate(root, pos);
+      if (r && (r.width || r.height)) y = r.top + this.line * r.height;
+    }
+    if (y === undefined) {
+      const r = host.getBoundingClientRect();
+      y = r.top + (pos.frac ?? 0) * r.height;
+    }
     const delta = y - this.top;
     if (Math.abs(delta) >= 0.5) { this.el.scrollTop += delta; this.stats.corrections++; }
     this.knownTop = this.el.scrollTop;

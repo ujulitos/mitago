@@ -6,7 +6,7 @@ import '../lib/chrome-shim.js';
 import { openAny, extractBookStats, ensureSpineMetrics } from '../core/formats.js';
 import { createLoader } from '../core/loader.js';
 import { createView, spineWeightsOf } from '../core/render.js';
-import { openStore, bookKey } from '../core/store.js';
+import { openStore, bookKey, savePositionMirror } from '../core/store.js';
 import { atProgress, START } from '../core/position.js';
 import { icon } from '../lib/icons.js';
 import { localizeDom, t, tn } from '../lib/i18n.js';
@@ -107,7 +107,11 @@ function onPosition(pos, progress) {
   paintPosition(pos, progress);
   onTextMoved();
   if (!rp.ready) return;
-  pending = { pos, progress };
+  const mode = rp.view?.mode;
+  pending = { bookId: rp.bookId, mode, pos, progress, updatedAt: now };
+  if (rp.bookId && pos?.path !== null) {
+    savePositionMirror(rp.bookId, pos, { progress, mode, updatedAt: now });
+  }
   if (rp.bookId) {
     const nextCat = progress >= 0.9995 ? 'read' : (progress > 0 ? 'reading' : null);
     if (nextCat === 'reading' && pendingCelebrationBookId === rp.bookId) {
@@ -137,10 +141,12 @@ async function flush() {
   while (flushingPromise) {
     try { await flushingPromise; } catch {}
   }
-  const hasPos = Boolean(pending && rp.bookId && rp.view);
+  const hasPos = Boolean(pending && (pending.bookId || rp.bookId));
   const hasCfg = dirtyConfigKeys.size > 0 || deletedConfigKeys.size > 0;
   if (!hasPos && !hasCfg) return;
-  const posSnapshot = hasPos ? { ...pending, bookId: rp.bookId, mode: rp.view.mode } : null;
+  const posSnapshot = hasPos
+    ? { ...pending, bookId: pending.bookId || rp.bookId, mode: pending.mode || rp.view?.mode || 'scroll' }
+    : null;
   if (hasPos) pending = null;
   const dirtySnapshot = [...dirtyConfigKeys];
   const deletedSnapshot = [...deletedConfigKeys];
@@ -149,7 +155,11 @@ async function flush() {
   flushingPromise = (async () => {
     const store = await storeReady;
     if (posSnapshot) {
-      await store.savePosition(posSnapshot.bookId, posSnapshot.pos, { progress: posSnapshot.progress, mode: posSnapshot.mode });
+      await store.savePosition(posSnapshot.bookId, posSnapshot.pos, {
+        progress: posSnapshot.progress,
+        mode: posSnapshot.mode,
+        updatedAt: posSnapshot.updatedAt ?? Date.now(),
+      });
       if (posSnapshot.progress >= 0.9995) {
         try {
           const categories = await store.getSetting('book_categories', {});
@@ -191,14 +201,19 @@ const READING_EDGE = 24;
 // ---- views --------------------------------------------------------------------------
 function syncPendingFromView() {
   if (!rp.view || !rp.bookId || !rp.ready) return;
-  const liveProgress = rp.view.impl?.atEnd ? 1 : rp.view.progress;
+  // Read position FIRST so ContinuousView runs impl.sync() before progress/atEnd are read.
   const rawPos = rp.view.position;
+  const atEnd = Boolean(rp.view.impl?.atEnd);
+  const liveProgress = atEnd ? 1 : rp.view.progress;
   const lastSpine = rp.book?.spine?.length ? rp.book.spine.length - 1 : rawPos?.spine;
-  const livePos = rp.view.impl?.atEnd
+  const livePos = atEnd
     ? (rawPos?.spine === lastSpine ? { ...rawPos, frac: 1 } : { spine: lastSpine, path: null, offset: 0, frac: 1 })
     : rawPos;
   if (livePos && Number.isFinite(liveProgress)) {
-    pending = { pos: livePos, progress: liveProgress };
+    const updatedAt = Date.now();
+    const mode = rp.view.mode;
+    pending = { bookId: rp.bookId, mode, pos: livePos, progress: liveProgress, updatedAt };
+    savePositionMirror(rp.bookId, livePos, { progress: liveProgress, mode, updatedAt });
   }
 }
 
@@ -603,7 +618,11 @@ rp.setMode = async (m) => {
   syncMode();
   await (await storeReady).setSetting('mode', m);
   markConfigDirty('mode');
-  pending = { pos: rp.view.position, progress: rp.view.progress };
+  const now = Date.now();
+  const pos = rp.view.position;
+  const progress = rp.view.progress;
+  pending = { bookId: rp.bookId, mode: m, pos, progress, updatedAt: now };
+  savePositionMirror(rp.bookId, pos, { progress, mode: m, updatedAt: now });
 };
 rp.setStyle = setStyle;
 rp.search = runSearch;

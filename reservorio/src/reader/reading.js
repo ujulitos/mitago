@@ -1053,13 +1053,17 @@ function showBrightnessTip(val, { autoHideMs = 0 } = {}) {
   const norm = (val - BRIGHTNESS.min) / (BRIGHTNESS.max - BRIGHTNESS.min);
   const tr = track.getBoundingClientRect();
   const rr = rail.getBoundingClientRect();
-  const relTop = (tr.top - rr.top) + (1 - norm) * tr.height;
+  const relTop = tr.height > 0 ? (tr.top - rr.top) + (1 - norm) * tr.height : rr.height / 2;
   tip.style.top = `${Math.round(relTop)}px`;
   tip.hidden = false;
   if (autoHideMs > 0) {
+    rail.classList.add('hud-visible');
     brightnessTipTimer = setTimeout(() => {
       brightnessTipTimer = 0;
-      if (!rail.classList.contains('dragging')) tip.hidden = true;
+      if (!rail.classList.contains('dragging')) {
+        tip.hidden = true;
+        rail.classList.remove('hud-visible');
+      }
     }, autoHideMs);
   }
 }
@@ -1069,6 +1073,7 @@ function hideBrightnessTip() {
   brightnessTipTimer = 0;
   const tip = $('brightness-tip');
   if (tip) tip.hidden = true;
+  $('brightness-rail')?.classList.remove('hud-visible');
 }
 
 function initBrightnessRail() {
@@ -1094,44 +1099,85 @@ function initBrightnessRail() {
     applyAppBrightness(saved);
   }).catch(() => {});
 
-  const valueFromY = (clientY) => {
-    const r = track.getBoundingClientRect();
-    const norm = Math.min(1, Math.max(0, (r.bottom - clientY) / (r.height || 1)));
-    return clampBrightness(BRIGHTNESS.min + norm * (BRIGHTNESS.max - BRIGHTNESS.min));
+  let activePointerId = null;
+  let startX = 0;
+  let startY = 0;
+  let startBrightness = appBrightness;
+  let activated = false;
+  let suppressClickUntil = 0;
+
+  const detachWindowListeners = () => {
+    window.removeEventListener('pointermove', onPointerMove);
+    window.removeEventListener('pointerup', onPointerEnd);
+    window.removeEventListener('pointercancel', onPointerEnd);
+    window.removeEventListener('blur', onBlurCancel);
   };
 
-  let activePointerId = null;
-
-  rail.addEventListener('pointerdown', (e) => {
-    if (!rp.view || !$('reading')?.classList.contains('mobile-ui-visible')) return;
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
+  const onPointerMove = (e) => {
+    if (activePointerId === null || e.pointerId !== activePointerId) return;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if (!activated) {
+      if (Math.hypot(dx, dy) < 8) return;
+      if (Math.abs(dx) > Math.abs(dy) * 1.15) {
+        activePointerId = null;
+        detachWindowListeners();
+        return;
+      }
+      activated = true;
+      startY = e.clientY;
+      startBrightness = appBrightness;
+      try { rail.setPointerCapture(e.pointerId); } catch {}
+      rail.classList.add('dragging');
+    }
     e.preventDefault();
-    e.stopPropagation();
-    activePointerId = e.pointerId;
-    try { rail.setPointerCapture(e.pointerId); } catch {}
-    rail.classList.add('dragging');
-    const val = applyAppBrightness(valueFromY(e.clientY));
+    const travel = Math.max(140, Math.min(340, (rail.clientHeight || window.innerHeight * 0.7) * 0.6));
+    const deltaVal = ((startY - e.clientY) / travel) * (BRIGHTNESS.max - BRIGHTNESS.min);
+    const val = applyAppBrightness(startBrightness + deltaVal);
     showBrightnessTip(val);
-  });
+  };
 
-  rail.addEventListener('pointermove', (e) => {
-    if (!rail.classList.contains('dragging') || e.pointerId !== activePointerId) return;
-    e.preventDefault();
-    const val = applyAppBrightness(valueFromY(e.clientY));
-    showBrightnessTip(val);
-  });
-
-  const endDrag = (e) => {
-    if (!rail.classList.contains('dragging')) return;
-    if (e && activePointerId !== null && e.pointerId !== activePointerId) return;
+  const finishDrag = (persist) => {
+    const wasActive = activated;
     activePointerId = null;
+    activated = false;
+    detachWindowListeners();
+    if (!wasActive) return;
+    suppressClickUntil = performance.now() + 300;
     rail.classList.remove('dragging');
     hideBrightnessTip();
-    applyAppBrightness(appBrightness, { persist: true });
+    if (persist) applyAppBrightness(appBrightness, { persist: true });
   };
-  rail.addEventListener('pointerup', endDrag);
-  rail.addEventListener('pointercancel', endDrag);
-  rail.addEventListener('click', (e) => e.stopPropagation());
+
+  const onPointerEnd = (e) => {
+    if (activePointerId === null || e.pointerId !== activePointerId) return;
+    finishDrag(true);
+  };
+
+  const onBlurCancel = () => {
+    finishDrag(false);
+  };
+
+  rail.addEventListener('pointerdown', (e) => {
+    if (!rp.view || activePointerId !== null) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    activePointerId = e.pointerId;
+    startX = e.clientX;
+    startY = e.clientY;
+    startBrightness = appBrightness;
+    activated = false;
+    window.addEventListener('pointermove', onPointerMove, { passive: false });
+    window.addEventListener('pointerup', onPointerEnd);
+    window.addEventListener('pointercancel', onPointerEnd);
+    window.addEventListener('blur', onBlurCancel);
+  });
+
+  rail.addEventListener('click', (e) => {
+    if (performance.now() < suppressClickUntil) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  });
 
   rail.addEventListener('keydown', (e) => {
     const step = BRIGHTNESS.step;
@@ -1640,7 +1686,7 @@ export function initReading(state, deps) {
   });
   $('reading').addEventListener('click', (e) => {
     if (overlayWasOpen) return;
-    if (e.target.closest('#bar, #rail, #brightness-rail, #clock-widget, #page-prev, #page-next, #panel, #settings, #hl-bar, #quick-theme, #quick-bookmark')) return;
+    if (e.target.closest('#bar, #rail, #clock-widget, #page-prev, #page-next, #panel, #settings, #hl-bar, #quick-theme, #quick-bookmark')) return;
     if (Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY) > 12) return;
     const sel = window.getSelection?.();
     if (sel && !sel.isCollapsed && String(sel).trim().length > 0) return;

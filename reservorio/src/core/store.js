@@ -17,6 +17,32 @@ const DB_VERSION = 2;
 const req = (r) => new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
 const done = (tx) => new Promise((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = tx.onabort = () => reject(tx.error); });
 
+const POS_MIRROR_PREFIX = 'rp-pos:';
+
+/** Synchronously mirror a book's reading position to localStorage so abrupt exits/reloads never lose it. */
+export function savePositionMirror(bookId, pos, extra = {}) {
+  if (!bookId || !pos) return null;
+  const rec = { bookId, pos, ...extra, updatedAt: extra.updatedAt ?? Date.now() };
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(`${POS_MIRROR_PREFIX}${bookId}`, JSON.stringify(rec));
+    }
+  } catch {}
+  return rec;
+}
+
+function readPositionMirror(bookId) {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(`${POS_MIRROR_PREFIX}${bookId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && parsed.bookId === bookId && parsed.pos ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Stable book id from content: size + SHA-256 of the first and last 256 KiB (never reads the whole file). */
 export async function bookKey(blob) {
   const n = 256 * 1024;
@@ -101,6 +127,7 @@ export async function openStore(name = DB_NAME) {
       try {
         if (typeof localStorage !== 'undefined') {
           localStorage.removeItem(`rp-setting:book:${id}`);
+          localStorage.removeItem(`${POS_MIRROR_PREFIX}${id}`);
         }
       } catch {}
       for (const name of ['bookmarks', 'highlights']) {
@@ -112,10 +139,40 @@ export async function openStore(name = DB_NAME) {
       await done(tx);
     },
 
-    savePosition: (bookId, pos, extra = {}) => put('positions', { bookId, pos, ...extra, updatedAt: Date.now() }),
-    getPosition: (bookId) => get('positions', bookId),
+    savePosition(bookId, pos, extra = {}) {
+      const rec = savePositionMirror(bookId, pos, extra) ?? { bookId, pos, ...extra, updatedAt: extra.updatedAt ?? Date.now() };
+      return put('positions', rec);
+    },
+    async getPosition(bookId) {
+      const mirror = readPositionMirror(bookId);
+      const dbRec = await get('positions', bookId);
+      if (mirror && (!dbRec || (mirror.updatedAt ?? 0) > (dbRec.updatedAt ?? 0))) {
+        put('positions', mirror).catch(() => {});
+        return mirror;
+      }
+      return dbRec;
+    },
     /** Every book's saved place (the library shows % read). */
-    listPositions: () => req(db.transaction('positions').objectStore('positions').getAll()),
+    async listPositions() {
+      const dbAll = await req(db.transaction('positions').objectStore('positions').getAll());
+      const byId = new Map(dbAll.map((r) => [r.bookId, r]));
+      try {
+        if (typeof localStorage !== 'undefined') {
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (!k || !k.startsWith(POS_MIRROR_PREFIX)) continue;
+            const id = k.slice(POS_MIRROR_PREFIX.length);
+            const mirror = readPositionMirror(id);
+            if (!mirror) continue;
+            const cur = byId.get(id);
+            if (!cur || (mirror.updatedAt ?? 0) > (cur.updatedAt ?? 0)) {
+              byId.set(id, mirror);
+            }
+          }
+        }
+      } catch {}
+      return [...byId.values()];
+    },
 
     addBookmark: (bookId, pos, extra = {}) => put('bookmarks', { bookId, pos, ...extra, createdAt: Date.now() }),
     /** Bookmarks of a book, in creation order (callers sort by position as they like). */

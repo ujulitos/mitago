@@ -277,14 +277,16 @@
         <button id="page-prev" class="page-btn prev" type="button" hidden></button>
         <button id="page-next" class="page-btn next" type="button" hidden></button>
 
-        <!-- Vertical app-only brightness slider on the left side of the reading area -->
+        <!-- Invisible left-edge vertical app-only brightness slider (always available while reading) -->
         <div id="brightness-rail" class="brightness-rail" role="slider" tabindex="0" aria-orientation="vertical" aria-valuemin="15" aria-valuemax="100" aria-valuenow="100">
-            <span id="brightness-icon-up" class="brightness-icon brightness-icon-up" aria-hidden="true"></span>
-            <div class="brightness-track" id="brightness-track">
-                <div class="brightness-fill" id="brightness-fill"></div>
-                <div class="brightness-thumb" id="brightness-thumb"></div>
+            <div class="brightness-hud" id="brightness-hud" aria-hidden="true">
+                <span id="brightness-icon-up" class="brightness-icon brightness-icon-up"></span>
+                <div class="brightness-track" id="brightness-track">
+                    <div class="brightness-fill" id="brightness-fill"></div>
+                    <div class="brightness-thumb" id="brightness-thumb"></div>
+                </div>
+                <span id="brightness-icon-down" class="brightness-icon brightness-icon-down"></span>
             </div>
-            <span id="brightness-icon-down" class="brightness-icon brightness-icon-down" aria-hidden="true"></span>
             <div class="brightness-tip" id="brightness-tip" hidden></div>
         </div>
 

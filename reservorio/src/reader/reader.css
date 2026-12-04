@@ -2262,31 +2262,62 @@ body:has(#reading:not([hidden])) {
     display: block;
 }
 
-/* Left vertical brightness slider in the reading view */
+/* Invisible left-edge vertical brightness gesture zone, always available while reading */
 .brightness-rail {
     position: absolute;
-    z-index: 23;
-    top: 50%;
-    left: calc(10px + max(env(safe-area-inset-left, 0px), var(--safe-left, 0px)));
-    width: 42px;
-    height: clamp(176px, 34vh, 250px);
-    padding: 11px 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 10px;
-    border-radius: 21px;
-    border: 1px solid var(--panel-line);
-    background: var(--panel-bg);
-    box-shadow: var(--shadow);
+    z-index: 21;
+    top: max(68px, calc(var(--safe-top-ui, max(env(safe-area-inset-top, 0px), var(--safe-top, 0px))) + 56px));
+    bottom: calc(56px + max(env(safe-area-inset-bottom, 0px), var(--safe-bottom, 0px)));
+    left: 0;
+    width: calc(28px + max(env(safe-area-inset-left, 0px), var(--safe-left, 0px)));
+    background: transparent;
+    border: 0;
     color: var(--rp-soft);
-    cursor: pointer;
+    cursor: ns-resize;
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
     -webkit-tap-highlight-color: transparent;
     outline: none;
+    pointer-events: auto;
+}
+
+@media (pointer: coarse) {
+    .brightness-rail {
+        width: calc(34px + max(env(safe-area-inset-left, 0px), var(--safe-left, 0px)));
+    }
+}
+
+/* Visual indicator stays completely invisible at rest and appears only while adjusting */
+.brightness-hud {
+    position: absolute;
+    top: 50%;
+    left: calc(10px + max(env(safe-area-inset-left, 0px), var(--safe-left, 0px)));
+    width: 38px;
+    height: clamp(160px, 32vh, 230px);
+    padding: 10px 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 9px;
+    border-radius: 19px;
+    border: 1px solid var(--panel-line);
+    background: var(--panel-bg);
+    box-shadow: var(--shadow);
+    opacity: 0;
+    visibility: hidden;
+    transform: translate(-10px, -50%);
+    transition: opacity 150ms ease, transform 150ms ease, visibility 150ms;
+    pointer-events: none;
+}
+
+.brightness-rail.dragging .brightness-hud,
+.brightness-rail.hud-visible .brightness-hud,
+.brightness-rail:focus-visible .brightness-hud {
+    opacity: 1;
+    visibility: visible;
+    transform: translate(0, -50%);
 }
 
 .brightness-icon {
@@ -2332,8 +2363,8 @@ body:has(#reading:not([hidden])) {
     position: absolute;
     left: 50%;
     bottom: 100%;
-    width: 16px;
-    height: 16px;
+    width: 14px;
+    height: 14px;
     transform: translate(-50%, 50%);
     border-radius: 50%;
     background: var(--rp-ink);
@@ -2342,9 +2373,8 @@ body:has(#reading:not([hidden])) {
     pointer-events: none;
 }
 
-.brightness-rail:hover .brightness-thumb,
 .brightness-rail.dragging .brightness-thumb {
-    transform: translate(-50%, 50%) scale(1.18);
+    transform: translate(-50%, 50%) scale(1.15);
 }
 
 .brightness-rail:focus-visible .brightness-thumb {
@@ -2354,7 +2384,7 @@ body:has(#reading:not([hidden])) {
 
 .brightness-tip {
     position: absolute;
-    left: calc(100% + 10px);
+    left: calc(58px + max(env(safe-area-inset-left, 0px), var(--safe-left, 0px)));
     top: 50%;
     transform: translateY(-50%);
     padding: 5px 10px;
@@ -4069,8 +4099,7 @@ body:has(#reading:not([hidden])) {
 }
 
 #bar,
-#rail,
-#brightness-rail {
+#rail {
     transition: opacity 180ms ease, transform 180ms ease, visibility 180ms;
 }
 
@@ -4092,13 +4121,6 @@ body:has(#reading:not([hidden])) {
     transform: translateY(var(--rail-h, 50px));
 }
 
-#reading:not(.mobile-ui-visible) #brightness-rail {
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    transform: translate(-140%, -50%);
-}
-
 #reading:not(.mobile-ui-visible) #analog-clock {
     transform: translate(-50%, var(--rail-h, 50px));
 }
@@ -4115,13 +4137,6 @@ body:has(#reading:not([hidden])) {
     visibility: visible;
     pointer-events: auto;
     transform: translateY(0);
-}
-
-#reading.mobile-ui-visible #brightness-rail {
-    opacity: 1;
-    visibility: visible;
-    pointer-events: auto;
-    transform: translate(0, -50%);
 }
 
 #reading.mobile-ui-visible #analog-clock {
