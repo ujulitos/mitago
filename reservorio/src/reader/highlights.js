@@ -23,8 +23,17 @@ let store;
 let list = []; // this book's highlights in book order, plus s/e (parsed) and range (live, or null)
 let lastColor = COLORS[0];
 let editing = null; // the highlight the toolbar edits; null = a new selection
-let pending = null; // the selection the toolbar was opened for (clicking it may clear the live one)
+let pending = null; // { spine, start, end, text } snapshot of the selection the toolbar was opened for
 let anchorRects = null;
+let paintRev = 0;
+let touchingBar = false;
+let selectionTimer = 0;
+
+const isCoarseOrIOS = () => {
+  const ua = navigator.userAgent || '';
+  const ios = /iP(hone|ad|od)/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  return ios || Boolean(globalThis.matchMedia?.('(pointer: coarse)').matches);
+};
 
 function chapterOf(spine) {
   const i = tocIndexAt(rp.book.toc, { spine });
@@ -33,23 +42,33 @@ function chapterOf(spine) {
 
 // ------------------------------------------------------------------------------ selection
 /**
- * The selection's real range, across shadow roots. A mouse selection inside a chapter's shadow
- * root is retargeted by getRangeAt() (collapsed, on the host's parent: measured, Chrome 150);
- * getComposedRanges() (Chrome 137+) sees through, older Chrome has ShadowRoot.getSelection().
+ * The selection's real range, across shadow roots.
+ * Supports both Chrome 137+ `getComposedRanges({ shadowRoots })` and Safari/WebKit
+ * `getComposedRanges(...shadowRoots)`, plus older `ShadowRoot.getSelection()`.
  */
 function composedRange(sections) {
-  const sel = getSelection();
+  const sel = getSelection?.();
   if (!sel?.rangeCount) return null;
-  const shadows = sections.map(([, root]) => root.getRootNode());
+  const shadows = sections.map(([, root]) => root.getRootNode()).filter((sr) => sr instanceof ShadowRoot);
   let r = null;
-  try { r = sel.getComposedRanges({ shadowRoots: shadows })[0]; } catch {
-    for (const sr of shadows) { const s = sr.getSelection?.(); if (s?.rangeCount && !s.isCollapsed) { r = s.getRangeAt(0); break; } }
+  if (typeof sel.getComposedRanges === 'function') {
+    try {
+      r = sel.getComposedRanges({ shadowRoots: shadows })[0];
+    } catch {
+      try { r = sel.getComposedRanges(...shadows)[0]; } catch {}
+    }
+  }
+  if (!r) {
+    for (const sr of shadows) {
+      const s = sr.getSelection?.();
+      if (s?.rangeCount && !s.isCollapsed) { r = s.getRangeAt(0); break; }
+    }
   }
   r ??= sel.getRangeAt(0);
-  return r.collapsed ? null : r;
+  return r && !r.collapsed ? r : null;
 }
 
-/** The selection as a Range inside one laid-out chapter, or null. */
+/** Snapshot the live selection into { spine, root, range, start, end, text }, or null. */
 function selectedRange() {
   if (!rp?.view) return null;
   const sections = rp.view.sections();
@@ -61,9 +80,18 @@ function selectedRange() {
   const [spine, root] = a ?? b ?? [];
   if (!root) return null;
   const range = document.createRange();
-  if (a) range.setStart(r.startContainer, r.startOffset); else range.setStart(root, 0);
-  if (b?.[1] === root) range.setEnd(r.endContainer, r.endOffset); else range.setEnd(root, root.childNodes.length);
-  return range.toString().trim() ? { spine, root, range } : null;
+  try {
+    if (a) range.setStart(r.startContainer, r.startOffset); else range.setStart(root, 0);
+    if (b?.[1] === root) range.setEnd(r.endContainer, r.endOffset); else range.setEnd(root, root.childNodes.length);
+  } catch {
+    return null;
+  }
+  const text = range.toString().replace(/\s+/g, ' ').trim();
+  if (!text) return null;
+  const point = (node, offset) => ({ spine, ...pointOf(root, node, offset), frac: fracAt(root, node, offset) });
+  const start = point(range.startContainer, range.startOffset);
+  const end = point(range.endContainer, range.endOffset);
+  return { spine, root, range, start, end, text };
 }
 
 /** Share of the chapter's characters before a boundary (the position's frac: exact book order). */
@@ -74,36 +102,62 @@ function fracAt(root, node, offset) {
   return r.toString().length / Math.max(1, root.textContent.length);
 }
 
-/** Highlight the selection (or the one the toolbar is open for). Returns the new id, or null. */
+function clearNativeSelection() {
+  try { getSelection?.()?.removeAllRanges(); } catch {}
+}
+
+/** Highlight the selection (or the snapshot the toolbar is open for). Returns the id, or null. */
 export async function highlightSelection(color = lastColor) {
   const s = selectedRange() ?? pending;
-  if (!s || !rp?.view) return null;
-  const { spine, root, range } = s;
-  const point = (node, offset) => ({ spine, ...pointOf(root, node, offset), frac: fracAt(root, node, offset) });
-  const start = point(range.startContainer, range.startOffset);
-  const end = point(range.endContainer, range.endOffset);
+  if (!s || !rp?.view || !rp.bookId) return null;
+  const startStr = typeof s.start === 'string' ? s.start : serialize(s.start);
+  const endStr = typeof s.end === 'string' ? s.end : serialize(s.end);
+  const startObj = typeof s.start === 'string' ? parse(s.start) : s.start;
   lastColor = color;
-  const id = await store.putHighlight({
-    bookId: rp.bookId, start: serialize(start), end: serialize(end), text: range.toString().replace(/\s+/g, ' ').trim(),
-    note: '', color, progress: progressOf(start, rp.book.spine.map((x) => x.size)),
-  });
-  getSelection().removeAllRanges();
+  // If an identical highlight already exists on this exact range, update its colour instead of stacking duplicates.
+  const existing = list.find((h) => h.start === startStr && h.end === endStr);
+  let id;
+  if (existing) {
+    const { s: _s, e: _e, range: _r, ...rec } = existing;
+    id = await store.putHighlight({ ...rec, color });
+  } else {
+    id = await store.putHighlight({
+      bookId: rp.bookId,
+      start: startStr,
+      end: endStr,
+      text: s.text,
+      note: '',
+      color,
+      progress: startObj ? progressOf(startObj, rp.book.spine.map((x) => x.size)) : 0,
+    });
+  }
+  clearNativeSelection();
   pending = null;
   await refresh();
-  return id;
+  return existing ? existing.id : id;
 }
 
 // ------------------------------------------------------------------------------- painting
 function rangeOf(root, h) {
-  const r = document.createRange();
-  r.setStart(...boundaryAt(root, h.s));
-  r.setEnd(...boundaryAt(root, h.e));
-  return r.collapsed ? null : r;
+  try {
+    const r = document.createRange();
+    r.setStart(...boundaryAt(root, h.s));
+    r.setEnd(...boundaryAt(root, h.e));
+    return r.collapsed ? null : r;
+  } catch {
+    return null;
+  }
 }
 
 /** (Re)build every highlight in the chapters laid out now. Cheap: called on each section load. */
 export function paint() {
   if (!globalThis.CSS?.highlights) return;
+  // Explicitly clear and delete previous Highlight entries first so WebKit/Safari and
+  // contained Shadow DOM roots immediately erase deleted highlights from screen.
+  for (const n of NAMES) {
+    try { CSS.highlights.get(n)?.clear?.(); } catch {}
+    CSS.highlights.delete(n);
+  }
   const sets = new Map(NAMES.map((n) => [n, new Highlight()]));
   const roots = new Map(rp?.view?.sections() ?? []);
   for (const h of list) {
@@ -113,14 +167,33 @@ export function paint() {
     (sets.get(`rp-hl-${h.color}`) ?? sets.get(NAMES[0])).add(h.range);
     if (h.note) sets.get('rp-hl-note').add(h.range);
   }
-  for (const [n, hl] of sets) CSS.highlights.set(n, hl);
+  for (const [n, hl] of sets) {
+    if (hl.size > 0) CSS.highlights.set(n, hl);
+  }
+  // Force immediate ::highlight layer repaint inside contained Shadow DOM roots on WebKit/Blink.
+  const rev = String(++paintRev);
+  for (const [, root] of roots) {
+    if (!root?.style) continue;
+    root.style.setProperty('--rp-hl-rev', rev);
+    root.style.opacity = '0.9999';
+    requestAnimationFrame(() => {
+      if (root?.style && root.style.opacity === '0.9999') root.style.opacity = '';
+    });
+  }
 }
 
 /** The book closed: nothing painted, nothing listed. */
 export function clearHighlights() {
+  clearTimeout(selectionTimer);
+  selectionTimer = 0;
   list = [];
   closeHighlightBar(false);
-  if (globalThis.CSS?.highlights) for (const n of NAMES) CSS.highlights.delete(n);
+  if (globalThis.CSS?.highlights) {
+    for (const n of NAMES) {
+      try { CSS.highlights.get(n)?.clear?.(); } catch {}
+      CSS.highlights.delete(n);
+    }
+  }
 }
 
 /** Reload this book's highlights from the store, repaint, re-list. */
@@ -144,16 +217,44 @@ async function save(h, patch) {
 // -------------------------------------------------------------------------------- toolbar
 const visibleRects = (range) => [...range.getClientRects()].filter((r) => r.width && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight);
 
-/** Above the first line of the text, else below its last line; inside the window. */
+/**
+ * Position the highlight toolbar so it never collides with the native iOS/mobile
+ * selection callout (which renders above `first.top` in a system overlay).
+ */
 function place() {
   const bar = $('hl-bar');
   if (!anchorRects?.length) return;
   const first = anchorRects[0];
   const last = anchorRects[anchorRects.length - 1];
-  const w = bar.offsetWidth;
-  const h = bar.offsetHeight;
-  const top = first.top - h - 10 >= 8 ? first.top - h - 10 : Math.min(innerHeight - h - 8, last.bottom + 10);
-  const left = Math.min(Math.max(8, first.left + first.width / 2 - w / 2), innerWidth - w - 8);
+  const w = bar.offsetWidth || 220;
+  const h = bar.offsetHeight || 48;
+  const cs = getComputedStyle(document.documentElement);
+  const safeTop = parseFloat(cs.scrollPaddingTop) || 0;
+  const safeBottom = parseFloat(cs.scrollPaddingBottom) || 0;
+  const minTop = Math.max(8, safeTop + 8);
+  const maxTop = Math.max(minTop, innerHeight - safeBottom - h - 12);
+
+  let top;
+  if (isCoarseOrIOS() && !editing) {
+    // On iPhone/touch, iOS puts its native "Copy | Look Up | Share" callout directly ABOVE `first.top`
+    // (or directly below `last.bottom` when `first.top` is very close to the top of the screen).
+    // Prefer below `last.bottom` with handle clearance (+26px); if near top where iOS flips its callout
+    // below, add extra clearance (+76px) or dock cleanly near the bottom.
+    const belowGap = first.top < 140 ? 84 : 28;
+    const below = last.bottom + belowGap;
+    const aboveClearOfCallout = first.top - h - 76;
+    if (below <= maxTop) {
+      top = below;
+    } else if (aboveClearOfCallout >= minTop) {
+      top = aboveClearOfCallout;
+    } else {
+      top = maxTop;
+    }
+  } else {
+    top = first.top - h - 10 >= minTop ? first.top - h - 10 : Math.min(maxTop, last.bottom + 12);
+  }
+  const anchorCenterX = (first.left + last.right) / 2;
+  const left = Math.min(Math.max(8, anchorCenterX - w / 2), Math.max(8, innerWidth - w - 8));
   bar.style.top = `${Math.round(top)}px`;
   bar.style.left = `${Math.round(left)}px`;
 }
@@ -190,15 +291,18 @@ export function onTextMoved() {
 function onSelectionEnd() {
   const s = selectedRange();
   if (!s) return;
-  pending = s;
-  showBar(visibleRects(s.range), null);
+  const rects = visibleRects(s.range);
+  if (!rects.length) return;
+  pending = { spine: s.spine, start: s.start, end: s.end, text: s.text };
+  showBar(rects, null);
 }
 
 function hitAt(x, y) {
+  const pad = isCoarseOrIOS() ? 5 : 1;
   for (const h of [...list].reverse()) {
     if (!h.range?.startContainer.isConnected) continue;
     const rects = visibleRects(h.range);
-    if (rects.some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)) return { h, rects };
+    if (rects.some((r) => x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad)) return { h, rects };
   }
   return null;
 }
@@ -235,7 +339,16 @@ async function saveNote() {
 }
 
 async function remove(h) {
-  await store.deleteHighlight(h.id);
+  if (!h) return;
+  const bookId = rp.bookId;
+  // Optimistically remove from in-memory list and repaint BOTH reading view and panel immediately.
+  list = list.filter((x) => x.id !== h.id && !(x.start === h.start && x.end === h.end));
+  if (editing && (editing.id === h.id || (editing.start === h.start && editing.end === h.end))) {
+    editing = null;
+  }
+  paint();
+  renderList();
+  await store.deleteHighlight(h.id, { bookId, start: h.start, end: h.end });
   await refresh();
 }
 
@@ -302,11 +415,16 @@ function renderList() {
       openNote();
     });
     const del = labelled(el('button', { type: 'button', class: 'icon-btn hl-del' }, icon('trash', 15)), t('hl_delete'));
-    del.addEventListener('click', async () => {
+    let deleting = false;
+    del.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (deleting) return;
+      deleting = true;
       const li = del.closest('li');
-      const i = Math.max(0, [...$('hl-list').children].indexOf(li) - (li.nextElementSibling ? 0 : 1));
+      const i = Math.max(0, [...$('hl-list').children].indexOf(li) - (li?.nextElementSibling ? 0 : 1));
+      if (editing && editing.id === h.id) closeHighlightBar(false);
       await remove(h);
-      ($('hl-list').children[i]?.querySelector('.jump') ?? $('panel-close')).focus();
+      ($('hl-list').children[i]?.querySelector('.jump') ?? $('panel-close'))?.focus?.({ preventScroll: true });
     });
     return el('li', {}, jump, copyBtn, edit, del);
   }));
@@ -316,36 +434,105 @@ function renderList() {
 export const setupHighlights = refresh;
 export const highlights = () => list.map(({ s, e, range, ...h }) => h);
 
+/** Bind a toolbar button so it responds reliably on tap 1 on iOS (even while native selection callout is open) as well as mouse/keyboard. */
+function bindBarAction(btn, action) {
+  if (!btn) return;
+  let handledAt = 0;
+  let startX = 0;
+  let startY = 0;
+  btn.addEventListener('touchstart', (e) => {
+    const t0 = e.touches?.[0];
+    if (!t0) return;
+    touchingBar = true;
+    startX = t0.clientX;
+    startY = t0.clientY;
+  }, { passive: true });
+  btn.addEventListener('touchend', (e) => {
+    touchingBar = false;
+    const t0 = e.changedTouches?.[0];
+    if (!t0 || Math.hypot(t0.clientX - startX, t0.clientY - startY) > 16) return;
+    if (e.cancelable) e.preventDefault();
+    e.stopPropagation();
+    handledAt = performance.now();
+    action();
+  }, { passive: false });
+  btn.addEventListener('touchcancel', () => { touchingBar = false; }, { passive: true });
+  btn.addEventListener('click', (e) => {
+    if (performance.now() - handledAt < 450) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    e.stopPropagation();
+    action();
+  });
+}
+
 export function initHighlights(state, deps) {
   rp = state;
   store = deps.store;
   const bar = $('hl-bar');
   $('hl-colors').replaceChildren(...COLORS.map((c) => {
     const b = labelled(el('button', { type: 'button', class: 'hl-swatch', dataset: { color: c }, 'aria-pressed': 'false' }), t(`hl_color_${c}`));
-    b.addEventListener('click', () => pickColor(c));
+    bindBarAction(b, () => pickColor(c));
     return b;
   }));
   $('hl-note-btn').replaceChildren(icon('note', 16), el('span', { textContent: t('hl_note') }));
   $('hl-delete').replaceChildren(icon('trash', 16));
   labelled($('hl-delete'), t('hl_delete'));
 
-  $('hl-note-btn').addEventListener('click', () => ($('hl-note-form').hidden ? openNote() : closeHighlightBar()));
-  $('hl-delete').addEventListener('click', async () => { if (editing) await remove(editing); closeHighlightBar(); $('view').focus({ preventScroll: true }); });
+  bindBarAction($('hl-note-btn'), () => ($('hl-note-form').hidden ? openNote() : closeHighlightBar()));
+  bindBarAction($('hl-delete'), async () => {
+    const target = editing;
+    closeHighlightBar(false);
+    if (target) await remove(target);
+    $('view')?.focus({ preventScroll: true });
+  });
   $('hl-note-form').addEventListener('submit', (e) => { e.preventDefault(); saveNote(); });
-  $('hl-note-cancel').addEventListener('click', () => closeHighlightBar());
+  bindBarAction($('hl-note-cancel'), () => closeHighlightBar());
   $('hl-note').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveNote(); } });
 
-  // Clicking the toolbar must not clear the selection it acts on (the note field may take focus).
-  bar.addEventListener('pointerdown', (e) => { if (!e.target.closest('textarea')) e.preventDefault(); });
+  // Mouse clicks on the toolbar keep the desktop text selection alive; avoid calling preventDefault() on touch pointerdown so iOS Safari never swallows taps.
+  bar.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && !e.target.closest('textarea')) e.preventDefault();
+  });
+  bar.addEventListener('touchstart', () => { touchingBar = true; }, { passive: true });
+  bar.addEventListener('touchend', () => { setTimeout(() => { touchingBar = false; }, 80); }, { passive: true });
+  bar.addEventListener('touchcancel', () => { touchingBar = false; }, { passive: true });
   document.addEventListener('pointerdown', (e) => { if (!bar.contains(e.target)) closeHighlightBar(false); });
+
+  // Track selection changes continuously for iOS long-press and selection-handle dragging.
+  document.addEventListener('selectionchange', () => {
+    if (!rp?.view || $('reading')?.hidden) return;
+    if (touchingBar || (!$('hl-note-form').hidden && bar.contains(document.activeElement))) return;
+    clearTimeout(selectionTimer);
+    selectionTimer = setTimeout(() => {
+      selectionTimer = 0;
+      if (!rp?.view || $('reading')?.hidden || touchingBar) return;
+      const s = selectedRange();
+      if (s) {
+        const rects = visibleRects(s.range);
+        if (rects.length) {
+          pending = { spine: s.spine, start: s.start, end: s.end, text: s.text };
+          showBar(rects, null);
+        }
+      } else if (!bar.hidden && !editing && !touchingBar) {
+        closeHighlightBar(false);
+      }
+    }, 90);
+  });
+
   const view = $('view');
-  view.addEventListener('pointerup', (e) => { if (e.button === 0) setTimeout(onSelectionEnd); });
+  view.addEventListener('pointerup', (e) => { if (e.button === 0) setTimeout(onSelectionEnd, 20); });
   view.addEventListener('keyup', (e) => { if (e.shiftKey || e.key === 'Shift') onSelectionEnd(); });
   view.addEventListener('scroll', onTextMoved, { passive: true });
   view.addEventListener('click', (e) => {
     if (!rp.view || composedRange(rp.view.sections()) || e.composedPath().some((n) => n.dataset?.rpHref)) return;
     const hit = hitAt(e.clientX, e.clientY);
-    if (hit) showBar(hit.rects, hit.h);
+    if (hit) {
+      e.stopPropagation();
+      showBar(hit.rects, hit.h);
+    }
   });
   addEventListener('resize', () => { if (!bar.hidden) closeHighlightBar(false); });
 }

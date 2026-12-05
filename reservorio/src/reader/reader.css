@@ -3153,6 +3153,10 @@ body:has(#reading:not([hidden])) {
     background: var(--card);
     color: var(--ink);
     box-shadow: var(--shadow);
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    touch-action: manipulation;
 }
 
 .hl-bar[hidden] {

@@ -10,6 +10,7 @@ import { EFFECTS, reducedMotion } from '../core/turn.js';
 import { indexSection, search } from '../core/search.js';
 import { byId } from '../core/anchor.js';
 import { atProgress, samePlace, walkPath } from '../core/position.js';
+import { refresh as refreshHighlights } from './highlights.js';
 import { $, el, labelled, radioGroup } from './dom.js';
 import { chapterTicks, percent, tocIndexAt } from './logic.js';
 
@@ -91,7 +92,10 @@ export function openPanel(which) {
     cur?.focus();
   }
   if (which === 'marks') ($('bookmarks').querySelector('.jump') ?? $('mark-add')).focus();
-  if (which === 'hl') ($('hl-list').querySelector('.jump') ?? $('panel-close')).focus();
+  if (which === 'hl') {
+    refreshHighlights();
+    ($('hl-list').querySelector('.jump') ?? $('panel-close')).focus();
+  }
   if (which === 'settings') {
     const s = $('settings');
     if (s) s.scrollTop = 0;
@@ -124,7 +128,7 @@ function initPanelSwipeClose() {
 
   const canStart = (target) => {
     if (panel.hidden || panel.classList.contains('closing')) return false;
-    if (target?.closest?.('input, textarea, select, .stepper .icon-btn')) return false;
+    if (target?.closest?.('input, textarea, select, .stepper .icon-btn, .marks .icon-btn')) return false;
     return true;
   };
 
@@ -1011,22 +1015,35 @@ function clampBrightness(v) {
   return Math.round(Math.min(BRIGHTNESS.max, Math.max(BRIGHTNESS.min, n)));
 }
 
+function syncBrightnessOverlay(forceInReading = undefined) {
+  const overlay = $('app-brightness-overlay');
+  if (!overlay) return;
+  const inReading = forceInReading !== undefined
+    ? Boolean(forceInReading)
+    : Boolean($('reading') && !$('reading').hidden);
+  const effectiveVal = inReading ? appBrightness : BRIGHTNESS.max;
+  const norm = (effectiveVal - BRIGHTNESS.min) / (BRIGHTNESS.max - BRIGHTNESS.min);
+  const dim = effectiveVal >= BRIGHTNESS.max ? 0 : (1 - norm) * BRIGHTNESS.maxDim;
+  if (dim <= 0.001) {
+    overlay.classList.remove('active');
+    overlay.style.opacity = '0';
+  } else {
+    overlay.classList.add('active');
+    overlay.style.opacity = dim.toFixed(4);
+  }
+}
+
+/** Sync screen brightness with current view state: saved reading level inside a book, 100% on Home. */
+export function syncReadingBrightness(forceInReading = undefined) {
+  syncBrightnessOverlay(forceInReading);
+}
+
 function applyAppBrightness(value, { persist = false } = {}) {
   const val = clampBrightness(value);
   appBrightness = val;
   if (rp) rp.brightness = val;
+  syncBrightnessOverlay();
   const norm = (val - BRIGHTNESS.min) / (BRIGHTNESS.max - BRIGHTNESS.min);
-  const dim = val >= BRIGHTNESS.max ? 0 : (1 - norm) * BRIGHTNESS.maxDim;
-  const overlay = $('app-brightness-overlay');
-  if (overlay) {
-    if (dim <= 0.001) {
-      overlay.classList.remove('active');
-      overlay.style.opacity = '0';
-    } else {
-      overlay.classList.add('active');
-      overlay.style.opacity = dim.toFixed(4);
-    }
-  }
   const pct = (norm * 100).toFixed(2);
   const fill = $('brightness-fill');
   const thumb = $('brightness-thumb');
@@ -1527,13 +1544,19 @@ export function teardownReadingView() {
   if ($('search-fill')) $('search-fill').style.width = '';
   if ($('rail-thumb')) $('rail-thumb').style.left = '';
   if ($('rail')) $('rail').removeAttribute('aria-valuenow');
+  if ($('brightness-rail')?.classList.contains('dragging') && store) {
+    store.setSetting('brightness', appBrightness);
+    onConfigChange?.('brightness');
+  }
   $('brightness-rail')?.classList.remove('dragging');
   hideBrightnessTip();
+  syncBrightnessOverlay(false);
   lastFocus = null;
 }
 
 /** A book was just laid out: fill everything that depends on it. */
 export async function setupBook() {
+  syncBrightnessOverlay(true);
   tocCurrent = -1;
   $('reading').classList.remove('mobile-ui-visible');
   const title = rp.book.title || t('untitled');

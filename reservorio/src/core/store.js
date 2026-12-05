@@ -186,9 +186,20 @@ export async function openStore(name = DB_NAME) {
     /** Highlights and notes of a book, in creation order. put() with an id updates one. */
     putHighlight: (h) => put('highlights', { ...h, updatedAt: Date.now(), createdAt: h.createdAt ?? Date.now() }),
     listHighlights: (bookId) => req(db.transaction('highlights').objectStore('highlights').index('bookId').getAll(IDBKeyRange.only(bookId))),
-    async deleteHighlight(id) {
+    async deleteHighlight(id, match = null) {
       const tx = db.transaction('highlights', 'readwrite');
-      tx.objectStore('highlights').delete(id);
+      const os = tx.objectStore('highlights');
+      if (id !== undefined && id !== null) os.delete(id);
+      if (match?.bookId && match.start && match.end) {
+        os.index('bookId').openCursor(IDBKeyRange.only(match.bookId)).onsuccess = (e) => {
+          const c = e.target.result;
+          if (c) {
+            const v = c.value;
+            if (v.start === match.start && v.end === match.end) os.delete(c.primaryKey);
+            c.continue();
+          }
+        };
+      }
       await done(tx);
     },
 

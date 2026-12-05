@@ -21,7 +21,7 @@ import { openRemote } from './remote.js';
 import { clearHighlights, closeHighlightBar, highlightSelection, highlights, initHighlights, onTextMoved, paint as paintHighlights, setupHighlights } from './highlights.js';
 import {
   MEASURES, READER_DEFAULTS, addBookmark, applyReadingTheme, bumpSize, closeKeys, closePanel, closeSettings,
-  hideChrome, initReading, openKeys, onPosition as paintPosition, openPanel, paintFolio, runSearch, setStyle, settle, setupBook, stopAnalogClock, syncMode, teardownReadingView, toggleBookmark,
+  hideChrome, initReading, openKeys, onPosition as paintPosition, openPanel, paintFolio, runSearch, setStyle, settle, setupBook, stopAnalogClock, syncMode, syncReadingBrightness, teardownReadingView, toggleBookmark,
 } from './reading.js';
 
 // Exposed for the e2e suite and debugging; nothing reads it in production paths.
@@ -252,6 +252,7 @@ async function showLibrary() {
   if (location.search || location.hash === '#_') history.replaceState(null, '', location.pathname);
   $('reading').hidden = true;
   $('library').hidden = false;
+  syncReadingBrightness(false);
   stopAnalogClock();
   document.title = 'El Reservorio';
   if (shouldCelebrate) {
@@ -289,6 +290,7 @@ async function show(book, id, { push = false, meta = null } = {}) {
   closeLibraryDrawer(true);
   $('library').hidden = true;
   $('reading').hidden = false;
+  syncReadingBrightness(true);
   const saved = await store.getPosition(id);
   try {
     const categories = await store.getSetting('book_categories', {});
@@ -794,7 +796,7 @@ async function route() {
   if (src) return openSrc(src);
   const remote = new URLSearchParams(location.search);
   if (remote.has('url')) { await showLibrary(); return openRemote(remote.get('url'), { openFile, denied: remote.has('denied') }); }
-  if (id && id === rp.bookId && rp.view) { $('library').hidden = true; $('reading').hidden = false; return; }
+  if (id && id === rp.bookId && rp.view) { $('library').hidden = true; $('reading').hidden = false; syncReadingBrightness(true); return; }
   if (id) return openStored(id);
   return showLibrary();
 }
