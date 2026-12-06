@@ -38,7 +38,7 @@ function syncSafeAreaFallback(notify = true) {
   const ua = navigator.userAgent || '';
   const isIOS = /iPhone|iPod|iPad/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   if (!isIOS) return;
-  const isStandalone = navigator.standalone === true || matchMedia?.('(display-mode: standalone)')?.matches || matchMedia?.('(display-mode: fullscreen)')?.matches;
+  const isStandalone = navigator.standalone === true || matchMedia?.('(display-mode: standalone)')?.matches;
   const probe = document.createElement('div');
   probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)';
   (document.body || root).appendChild(probe);
@@ -69,51 +69,6 @@ syncSafeAreaFallback(false);
 addEventListener('pageshow', () => syncSafeAreaFallback(true));
 addEventListener('orientationchange', () => syncSafeAreaFallback(true));
 addEventListener('resize', () => syncSafeAreaFallback(false));
-
-// ---- Android reading fullscreen (hides system status/nav bars while reading) -----------
-const isAndroid = /Android/i.test(navigator.userAgent || '');
-let wantReadingFullscreen = false;
-
-function isNativeFullscreenDisplay() {
-  try {
-    return Boolean(matchMedia?.('(display-mode: fullscreen)')?.matches);
-  } catch {
-    return false;
-  }
-}
-
-function currentFullscreenElement() {
-  return document.fullscreenElement || document.webkitFullscreenElement || null;
-}
-
-function requestAndroidReadingFullscreen() {
-  if (!isAndroid || isNativeFullscreenDisplay()) return;
-  if (currentFullscreenElement()) return;
-  const el = document.documentElement;
-  const req = el.requestFullscreen || el.webkitRequestFullscreen;
-  if (typeof req !== 'function') return;
-  try {
-    let p;
-    try {
-      p = req.call(el, { navigationUI: 'hide' });
-    } catch {
-      p = req.call(el);
-    }
-    if (p && typeof p.catch === 'function') p.catch(() => {});
-  } catch { /* ignore: requires user gesture or unsupported */ }
-}
-
-function exitAndroidReadingFullscreen() {
-  wantReadingFullscreen = false;
-  if (!isAndroid) return;
-  if (!currentFullscreenElement()) return;
-  const exit = document.exitFullscreen || document.webkitExitFullscreen;
-  if (typeof exit !== 'function') return;
-  try {
-    const p = exit.call(document);
-    if (p && typeof p.catch === 'function') p.catch(() => {});
-  } catch { /* ignore */ }
-}
 
 // ---- position & reading config saving (persisted to DB only when closing/leaving book) ----
 let pending = null;
@@ -298,7 +253,6 @@ async function showLibrary() {
   $('reading').hidden = true;
   $('library').hidden = false;
   syncReadingBrightness(false);
-  exitAndroidReadingFullscreen();
   stopAnalogClock();
   document.title = 'El Reservorio';
   if (shouldCelebrate) {
@@ -337,8 +291,6 @@ async function show(book, id, { push = false, meta = null } = {}) {
   $('library').hidden = true;
   $('reading').hidden = false;
   syncReadingBrightness(true);
-  wantReadingFullscreen = true;
-  requestAndroidReadingFullscreen();
   const saved = await store.getPosition(id);
   try {
     const categories = await store.getSetting('book_categories', {});
@@ -844,7 +796,7 @@ async function route() {
   if (src) return openSrc(src);
   const remote = new URLSearchParams(location.search);
   if (remote.has('url')) { await showLibrary(); return openRemote(remote.get('url'), { openFile, denied: remote.has('denied') }); }
-  if (id && id === rp.bookId && rp.view) { $('library').hidden = true; $('reading').hidden = false; syncReadingBrightness(true); wantReadingFullscreen = true; requestAndroidReadingFullscreen(); return; }
+  if (id && id === rp.bookId && rp.view) { $('library').hidden = true; $('reading').hidden = false; syncReadingBrightness(true); return; }
   if (id) return openStored(id);
   return showLibrary();
 }
@@ -860,39 +812,8 @@ if (isAppleTouch) {
   }, { passive: false });
 }
 
-if (isAndroid) {
-  const maybeEnterFullscreen = (e) => {
-    if (!wantReadingFullscreen || $('reading')?.hidden) return;
-    if (e.target?.closest?.('#back')) return;
-    requestAndroidReadingFullscreen();
-  };
-  $('reading')?.addEventListener('touchend', maybeEnterFullscreen, { capture: true, passive: true });
-  $('reading')?.addEventListener('click', maybeEnterFullscreen, { capture: true, passive: true });
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && !$('reading')?.hidden && rp.view) {
-      wantReadingFullscreen = true;
-    }
-  });
-  const onFullscreenChange = () => {
-    if (!currentFullscreenElement() && !document.hidden && !$('reading')?.hidden) {
-      wantReadingFullscreen = false;
-    }
-  };
-  document.addEventListener('fullscreenchange', onFullscreenChange);
-  document.addEventListener('webkitfullscreenchange', onFullscreenChange);
-}
-
 localizeDom();
-initLibrary({
-  store: await storeReady,
-  openBook: (id) => {
-    wantReadingFullscreen = true;
-    requestAndroidReadingFullscreen();
-    return openStored(id);
-  },
-  pickFile,
-  addFiles: addFilesToLibrary,
-});
+initLibrary({ store: await storeReady, openBook: (id) => openStored(id), pickFile, addFiles: addFilesToLibrary });
 initReading(rp, { store: await storeReady, onBack: backToLibrary, onConfigChange: markConfigDirty });
 initHighlights(rp, { store: await storeReady });
 const veilIcon = $('veil-icon');
