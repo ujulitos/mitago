@@ -1267,6 +1267,7 @@ function countWords(root) {
   return count;
 }
 
+const CHAPTER_WPM = 210;
 let chapterRemainingMins = null;
 
 function renderChapterClockMark(now = new Date()) {
@@ -1315,14 +1316,14 @@ function paintChapterTime(pos = livePos()) {
   let mins = 0;
   if (wordsInChapter && wordsInChapter > 0) {
     const wordsLeft = Math.round(wordsInChapter * fracRemaining);
-    mins = Math.ceil(wordsLeft / 200);
+    mins = Math.ceil(wordsLeft / CHAPTER_WPM);
   } else if (rp.view.mode === 'paged' && chapterFol) {
     const [, b, n] = chapterFol;
     mins = Math.max(0, n - b);
   } else {
     const size = rp.book?._spineMetrics?.[spineIndex]?.chars ?? rp.book?.spine?.[spineIndex]?.size ?? 12000;
     const bytesLeft = Math.round(size * fracRemaining);
-    mins = Math.ceil((bytesLeft / 6) / 200);
+    mins = Math.ceil((bytesLeft / 6) / CHAPTER_WPM);
   }
 
   mins = Math.max(1, mins);
