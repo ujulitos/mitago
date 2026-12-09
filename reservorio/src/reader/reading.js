@@ -530,7 +530,27 @@ async function backToReadingPlace() {
 // ------------------------------------------------------------------------------ bookmarks
 // Read the current position WITHOUT forcing a heavy DOM capture/sync during UI paint.
 const livePos = () => rp?.view?.impl?.position ?? rp?.position ?? null;
-const hereMark = (pos = livePos()) => (pos ? marks.find((m) => samePlace(m.pos, pos)) : undefined);
+const hereMark = (pos = livePos()) => {
+  if (!pos) return undefined;
+  const impl = rp?.view?.impl;
+  if (rp?.view?.mode === 'paged' && impl) {
+    const curSpine = impl.spine;
+    const curPage = impl.page ?? 0;
+    const span = impl.span ?? 1;
+    return marks.find((m) => {
+      if (!m?.pos) return false;
+      if (samePlace(m.pos, pos)) return true;
+      if (impl.pair) return m.pos.spine === curSpine || m.pos.spine === curSpine + 1;
+      if (m.pos.spine !== curSpine) return false;
+      if (typeof impl.pageOf === 'function') {
+        const p = impl.pageOf(m.pos);
+        return p >= curPage && p < curPage + span;
+      }
+      return false;
+    });
+  }
+  return marks.find((m) => samePlace(m.pos, pos));
+};
 
 async function renderMarks() {
   marks = (await store.listBookmarks(rp.bookId)).sort((a, b) => a.progress - b.progress);
@@ -1648,6 +1668,7 @@ export function syncMode() {
   $('row-turn').hidden = !paged;
   $('row-spread').hidden = !paged;
   segs.mode?.set(rp.view.mode);
+  markBookmarkState();
   renderTicks();
   syncClockTimer?.();
 }
