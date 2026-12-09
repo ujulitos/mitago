@@ -1920,7 +1920,6 @@ body:has(#reading:not([hidden])) {
 }
 
 #view.rp-scroll-view {
-    -webkit-overflow-scrolling: touch;
     overscroll-behavior-y: contain;
     padding-top: calc(max(var(--rp-pad-y, 5vh), var(--safe-top-ui, max(env(safe-area-inset-top, 0px), var(--safe-top, 0px)))) + 6px) !important;
     padding-bottom: max(35vh, calc(var(--rp-pad-y, 5vh) + 48px + max(env(safe-area-inset-bottom, 0px), var(--safe-bottom, 0px)))) !important;
