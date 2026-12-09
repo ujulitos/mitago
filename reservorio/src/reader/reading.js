@@ -572,27 +572,7 @@ async function renderMarks() {
   return marks;
 }
 
-function syncScrollTopMargin() {
-  const viewEl = $('view');
-  if (!viewEl) return;
-  let mask = $('scroll-top-margin');
-  const inScroll = Boolean(rp?.view && rp.view.mode === 'scroll');
-  if (!inScroll) {
-    if (mask) mask.remove();
-    return;
-  }
-  if (!mask || mask.parentElement !== viewEl) {
-    mask?.remove();
-    mask = document.createElement('div');
-    mask.id = 'scroll-top-margin';
-    mask.className = 'scroll-top-margin';
-    mask.setAttribute('aria-hidden', 'true');
-    viewEl.prepend(mask);
-  }
-}
-
 function renderScrollBookmarks() {
-  syncScrollTopMargin();
   const viewEl = $('view');
   if (!viewEl) return;
   let layer = $('scroll-bookmarks-layer');

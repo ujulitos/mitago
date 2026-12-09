@@ -2137,26 +2137,6 @@ body:has(#reading:not([hidden])) {
     color: var(--rp-progress, var(--rp-ink));
 }
 
-.reading:not(.paged) .bar-margin {
-    display: none;
-}
-
-.scroll-top-margin {
-    position: sticky;
-    top: 0;
-    z-index: 18;
-    height: max(var(--rp-pad-y, 5vh), var(--safe-top-ui, max(env(safe-area-inset-top, 0px), var(--safe-top, 0px))));
-    margin-top: calc(-1 * (max(var(--rp-pad-y, 5vh), var(--safe-top-ui, max(env(safe-area-inset-top, 0px), var(--safe-top, 0px)))) + 6px));
-    margin-bottom: 6px;
-    background: var(--rp-paper);
-    pointer-events: none;
-}
-
-#view.rp-scroll-view > .rp-section {
-    position: relative;
-    z-index: 1;
-}
-
 .scroll-bookmarks-layer {
     position: absolute;
     top: 0;
