@@ -573,12 +573,10 @@ async function renderMarks() {
 }
 
 function renderScrollBookmarks() {
-  const reading = $('reading');
   const viewEl = $('view');
-  if (!reading || !viewEl) return;
+  if (!viewEl) return;
   let layer = $('scroll-bookmarks-layer');
   const active = Boolean(rp?.view && rp.view.mode === 'scroll' && marks.length && rp.view.impl?.hosts);
-  reading.classList.toggle('has-scroll-bookmarks', active);
   if (!active) {
     if (layer) layer.remove();
     return;

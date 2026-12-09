@@ -2138,10 +2138,6 @@ body:has(#reading:not([hidden])) {
     color: var(--rp-progress, var(--rp-ink));
 }
 
-.reading.has-scroll-bookmarks .bar-margin {
-    right: calc(40px + max(env(safe-area-inset-right, 0px), var(--safe-right, 0px)));
-}
-
 .scroll-bookmarks-layer {
     position: absolute;
     top: 0;
