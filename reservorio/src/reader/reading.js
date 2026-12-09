@@ -1487,7 +1487,10 @@ export function paintFolio({ pos = livePos(), progress = undefined } = {}) {
     $('page-prev').disabled = impl.atStart;
     $('page-next').disabled = impl.atEnd;
   }
-  if (folioTuple) {
+  if (rp.view.mode === 'paged' && impl?.paginating) {
+    setTextIfChanged($('folio'), '...');
+    if ($('folio').title !== '...') $('folio').title = '...';
+  } else if (folioTuple) {
     const [a, b, n, book] = folioTuple;
     const folioText = a === b ? t('footer_page_of', a, n) : t('footer_folio_spread', a, b, n);
     const folioTitle = book ? folioText : a === b ? t('page_of_chapter', a, n) : t('folio_spread_chapter', a, b, n);

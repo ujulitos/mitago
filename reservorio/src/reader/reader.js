@@ -189,6 +189,7 @@ rp.flush = () => {
 const persistOnExit = () => {
   syncPendingFromView();
   flush();
+  captureElapsedReadingTime();
   flushReadingStats();
 };
 document.addEventListener('visibilitychange', () => { if (document.hidden) persistOnExit(); });
@@ -222,6 +223,7 @@ function closeReading() {
   if (!rp.view) return;
   syncPendingFromView();
   flush();
+  captureElapsedReadingTime();
   flushReadingStats();
   closePanel(false);
   closeSettings(false);
@@ -318,7 +320,21 @@ async function show(book, id, { push = false, meta = null } = {}) {
   const mode = saved?.mode ?? await store.getSetting('mode', 'scroll');
   $('reading').classList.toggle('paged', mode === 'paged'); // final view size before layout
   const effect = await store.getSetting('turn', 'none');
-  rp.view = createView($('view'), book, rp.loader, { mode, style, onPosition, onSection: paintHighlights, onLayout: paintFolio, inset: READING_EDGE, effect });
+  const pageMapKey = `rp-pagemap:${id}`;
+  const getPageMap = (layoutKey) => {
+    try {
+      const raw = localStorage.getItem(pageMapKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed?.key === layoutKey && Array.isArray(parsed.counts) ? parsed.counts : null;
+    } catch { return null; }
+  };
+  const setPageMap = (layoutKey, counts) => {
+    try {
+      localStorage.setItem(pageMapKey, JSON.stringify({ key: layoutKey, counts }));
+    } catch { /* ignore quota errors */ }
+  };
+  rp.view = createView($('view'), book, rp.loader, { mode, style, onPosition, onSection: paintHighlights, onLayout: paintFolio, getPageMap, setPageMap, inset: READING_EDGE, effect });
   wheelFor(mode);
   rp.inset = READING_EDGE;
   await rp.view.goTo(saved?.pos ?? START);
@@ -751,18 +767,34 @@ for (const type of ['gesturestart', 'gesturechange']) document.addEventListener(
 // Counts only while a book is open, the tab visible and the reader active in the last 2 minutes.
 const TICK = 60000;
 let readingTickTimer = 0;
+let readingTickStartedAt = 0;
 let pendingStatBookId = null;
 let pendingStatMs = 0;
 function syncReadingTickTimer() {
   const active = Boolean(rp.view && !document.hidden && !$('reading')?.hidden);
   if (active && !readingTickTimer) {
+    readingTickStartedAt = Date.now();
     readingTickTimer = setInterval(readingTick, TICK);
   } else if (!active && readingTickTimer) {
     clearInterval(readingTickTimer);
     readingTickTimer = 0;
+    readingTickStartedAt = 0;
   }
 }
 document.addEventListener('visibilitychange', syncReadingTickTimer);
+function captureElapsedReadingTime(now = Date.now()) {
+  if (!rp.view || !rp.bookId || rp.kept === false || readingTickStartedAt <= 0) return;
+  if (now - (rp.lastActive ?? 0) > 2 * 60 * 1000) {
+    readingTickStartedAt = now;
+    return;
+  }
+  const elapsed = Math.min(TICK, Math.max(0, now - readingTickStartedAt));
+  readingTickStartedAt = now;
+  if (elapsed <= 0) return;
+  if (pendingStatBookId && pendingStatBookId !== rp.bookId) flushReadingStats();
+  pendingStatBookId = rp.bookId;
+  pendingStatMs += elapsed;
+}
 async function flushReadingStats() {
   if (!pendingStatBookId || pendingStatMs <= 0) return;
   const bookId = pendingStatBookId;
@@ -780,12 +812,8 @@ async function flushReadingStats() {
   } catch { /* storage unavailable: no milestone, nothing breaks */ }
 }
 async function readingTick() {
-  if (!rp.view || document.hidden || Date.now() - (rp.lastActive ?? 0) > 2 * 60 * 1000) return;
-  const { bookId } = rp;
-  if (rp.kept === false) return;
-  if (pendingStatBookId && pendingStatBookId !== bookId) await flushReadingStats();
-  pendingStatBookId = bookId;
-  pendingStatMs += TICK;
+  if (!rp.view || document.hidden) return;
+  captureElapsedReadingTime(Date.now());
 }
 syncReadingTickTimer();
 

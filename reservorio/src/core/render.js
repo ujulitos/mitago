@@ -792,6 +792,10 @@ class PagedView {
     this.noPair = false;
     this.spinePages = new Map();
     this.layoutCacheKey = '';
+    this.paginating = false;
+    this.paginationDone = false;
+    this.paginationToken = 0;
+    this.measureEl = null;
     el.classList.add('rp-paged-view');
     this.host = this.makeHost();
     this.host2 = null; // pair mode: the spread's second section
@@ -889,14 +893,109 @@ class PagedView {
     this.overflow = pair && this.panes().some((h) => h.shadowRoot.firstElementChild && count(h.scrollWidth) > 1);
     const s = this.ctx.style;
     const key = `${span}|${pair}|${Math.round(cw)}|${Math.round(this.colH)}|${m}|${padY}|${padYBottom}|${s.fontSize}|${s.lineHeight}|${s.fontFamily}|${s.letterSpacing}|${s.wordSpacing}|${s.justify}|${s.maxWidth}|${s.forceColors}`;
-    if (key !== this.layoutCacheKey) {
+    const keyChanged = key !== this.layoutCacheKey;
+    if (keyChanged) {
       this.spinePages.clear();
       this.layoutCacheKey = key;
     }
     if (!pair && this.root && Number.isInteger(this.spine) && this.spine >= 0) {
       this.spinePages.set(this.spine, Math.max(1, this.pages || 1));
     }
+    if (keyChanged) {
+      this.startBackgroundPagination(key);
+    }
     this.place();
+  }
+
+  stopBackgroundPagination() {
+    this.paginationToken++;
+    this.paginating = false;
+    if (this.measureEl) {
+      this.measureEl.remove();
+      this.measureEl = null;
+    }
+  }
+
+  startBackgroundPagination(key) {
+    this.stopBackgroundPagination();
+    const token = this.paginationToken;
+    const spine = this.book?.spine || [];
+    const n = spine.length;
+    if (this.pair || this.book?.tocPages || this.imagePages || n <= 1) {
+      this.paginating = false;
+      this.paginationDone = true;
+      return;
+    }
+    const cached = this.ctx.getPageMap?.(key);
+    if (Array.isArray(cached) && cached.length === n) {
+      for (let i = 0; i < n; i++) {
+        if (!this.spinePages.has(i)) this.spinePages.set(i, Math.max(1, Number(cached[i]) || 1));
+      }
+      this.paginating = false;
+      this.paginationDone = true;
+      this.ctx.onLayout?.();
+      return;
+    }
+    this.paginating = true;
+    this.paginationDone = false;
+    this.ctx.onLayout?.();
+
+    const { pw, ph, cw, m, padY, padYBottom, span, rev } = this;
+    const measureWrap = document.createElement('div');
+    measureWrap.className = 'rp-paged-view';
+    if (span === 2) measureWrap.classList.add('rp-spread');
+    measureWrap.setAttribute('aria-hidden', 'true');
+    measureWrap.style.cssText = `position:fixed;left:-99999px;top:0;width:${pw}px;height:${ph}px;visibility:hidden;pointer-events:none;overflow:hidden;contain:layout style;direction:${rev ? 'rtl' : 'ltr'};`;
+    for (const prop of ['--rp-font-size', '--rp-line-height', '--rp-margin', '--rp-margin-x', '--rp-pad-y', '--rp-max-width']) {
+      const val = this.el.style.getPropertyValue(prop);
+      if (val) measureWrap.style.setProperty(prop, val);
+    }
+    const mHost = document.createElement('section');
+    mHost.className = 'rp-section rp-paged';
+    if (rev) mHost.classList.add('rp-rev');
+    mHost.attachShadow({ mode: 'open' });
+    for (const [k, v] of [['--rp-pw', `${pw}px`], ['--rp-ph', `${ph}px`], ['--rp-m', `${m}px`], ['--rp-pad-y', `${padY}px`], ['--rp-pad-y-bottom', `${padYBottom}px`], ['--rp-span', span]]) {
+      mHost.style.setProperty(k, String(v));
+    }
+    measureWrap.appendChild(mHost);
+    (this.el.parentElement || document.body).appendChild(measureWrap);
+    this.measureEl = measureWrap;
+
+    (async () => {
+      try {
+        for (let i = 0; i < n; i++) {
+          if (token !== this.paginationToken || !this.host) return;
+          if (this.spinePages.has(i)) continue;
+          await new Promise((r) => setTimeout(r, 0));
+          if (token !== this.paginationToken || !this.host) return;
+          const loaded = await this.ctx.load(i);
+          if (token !== this.paginationToken || !this.host) return;
+          this.fill(mHost, i, loaded);
+          const pg = Math.max(1, Math.ceil((measureWrap.scrollWidth - 1) / cw));
+          this.spinePages.set(i, pg);
+          mHost.shadowRoot.replaceChildren();
+        }
+        if (token !== this.paginationToken || !this.host) return;
+        const counts = Array.from({ length: n }, (_, i) => this.spinePages.get(i) ?? 1);
+        this.paginating = false;
+        this.paginationDone = true;
+        if (this.measureEl === measureWrap) {
+          measureWrap.remove();
+          this.measureEl = null;
+        }
+        this.ctx.setPageMap?.(key, counts);
+        this.ctx.onLayout?.();
+      } catch {
+        if (token === this.paginationToken) {
+          this.paginating = false;
+          if (this.measureEl === measureWrap) {
+            measureWrap.remove();
+            this.measureEl = null;
+          }
+          this.ctx.onLayout?.();
+        }
+      }
+    })();
   }
 
   place() {
@@ -1129,6 +1228,7 @@ class PagedView {
   prev() { return this.turn(-1); }
 
   destroy() {
+    this.stopBackgroundPagination();
     this.fx?.finish();
     this.ro.disconnect();
     this.el.removeEventListener('scroll', this.onScroll);
@@ -1151,7 +1251,7 @@ class PagedView {
  * onLayout: paged mode re-paginated without the reader moving (resize, style): page numbers changed.
  * All methods that move are async and resolve once the new place is laid out.
  */
-export function createView(el, book, loader, { mode = 'scroll', style = {}, onPosition, onSection, onLayout, inset = 0, effect = 'none' } = {}) {
+export function createView(el, book, loader, { mode = 'scroll', style = {}, onPosition, onSection, onLayout, getPageMap, setPageMap, inset = 0, effect = 'none' } = {}) {
   ensureViewSheet();
   const sizes = book.spine.map((s) => s.size);
   const cache = new Map(); // spine index -> Promise<loaded section>, small LRU shared by both modes
@@ -1177,6 +1277,8 @@ export function createView(el, book, loader, { mode = 'scroll', style = {}, onPo
     effect: () => (reducedMotion() ? 'none' : effect), // page-turn effect (paged mode)
     onSection,
     onLayout,
+    getPageMap,
+    setPageMap,
   };
 
   function applyStyle() {

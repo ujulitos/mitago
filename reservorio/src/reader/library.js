@@ -17,6 +17,8 @@ var ctx = null; // { store, openBook(id), pickFile() }
 let urls = [];
 let currentMetaBookId = null;
 let currentMetaTrigger = null;
+const latestPosByBook = new Map();
+const latestStatByBook = new Map();
 
 const selectedBookIds = new Set();
 let selectionMode = false;
@@ -729,7 +731,7 @@ function bookItem(book, pos, stat, category, categories) {
       closeMetadataModal();
     } else {
       if (currentMetaBookId) closeMetadataModal();
-      openMetadataModal(book, pos, stat, btnMeta);
+      openMetadataModal(book, latestPosByBook.get(book.id) ?? pos, latestStatByBook.get(book.id) ?? stat, btnMeta);
     }
   });
 
@@ -1435,6 +1437,10 @@ export async function renderLibrary() {
   urls = [];
   const byId = new Map(positions.map((p) => [p.bookId, p]));
   const statOf = new Map(stats.map((s) => [s.bookId, s]));
+  latestPosByBook.clear();
+  for (const [k, v] of byId) latestPosByBook.set(k, v);
+  latestStatByBook.clear();
+  for (const [k, v] of statOf) latestStatByBook.set(k, v);
   const has = books.length > 0;
   $('first-run').hidden = has;
   $('shelf').hidden = !has;
@@ -1649,10 +1655,13 @@ export async function refreshBookInLibrary(bookId) {
   if (!store || !bookId || !hasRenderedShelf || !$('shelf-sections')?.childElementCount) {
     return renderLibrary();
   }
-  const [pos, categories] = await Promise.all([
+  const [pos, stat, categories] = await Promise.all([
     store.getPosition(bookId),
+    store.getStats(bookId),
     store.getSetting('book_categories', {})
   ]);
+  if (pos) latestPosByBook.set(bookId, pos); else latestPosByBook.delete(bookId);
+  if (stat) latestStatByBook.set(bookId, stat); else latestStatByBook.delete(bookId);
   const nextCat = resolveCategory(bookId, pos, categories);
   if (renderedEffectiveCats.get(bookId) !== nextCat) {
     return renderLibrary();
