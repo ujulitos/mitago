@@ -572,37 +572,27 @@ async function renderMarks() {
   return marks;
 }
 
-function syncScrollBookmarksOffset() {
-  const track = $('scroll-bookmarks-track');
-  const viewEl = $('view');
-  if (!track || !viewEl) return;
-  track.style.transform = `translate3d(0, ${-viewEl.scrollTop}px, 0)`;
-}
-
 function renderScrollBookmarks() {
   const reading = $('reading');
   const viewEl = $('view');
   if (!reading || !viewEl) return;
   let layer = $('scroll-bookmarks-layer');
-  if (!rp?.view || rp.view.mode !== 'scroll' || !marks.length || !rp.view.impl?.hosts) {
+  const active = Boolean(rp?.view && rp.view.mode === 'scroll' && marks.length && rp.view.impl?.hosts);
+  reading.classList.toggle('has-scroll-bookmarks', active);
+  if (!active) {
     if (layer) layer.remove();
     return;
   }
-  let track = $('scroll-bookmarks-track');
-  if (!layer || layer.parentElement !== reading || !track) {
+  if (!layer || layer.parentElement !== viewEl) {
     layer?.remove();
     layer = document.createElement('div');
     layer.id = 'scroll-bookmarks-layer';
     layer.className = 'scroll-bookmarks-layer';
-    track = document.createElement('div');
-    track.id = 'scroll-bookmarks-track';
-    track.className = 'scroll-bookmarks-track';
-    layer.appendChild(track);
-    reading.appendChild(layer);
+    viewEl.appendChild(layer);
   }
   const hosts = rp.view.impl.hosts;
   const existingById = new Map();
-  for (const child of track.children) {
+  for (const child of layer.children) {
     if (child.dataset?.markId) existingById.set(child.dataset.markId, child);
   }
   const activeIds = new Set();
@@ -624,7 +614,7 @@ function renderScrollBookmarks() {
         await store.deleteBookmark(m.id);
         await renderMarks();
       });
-      track.appendChild(pin);
+      layer.appendChild(pin);
     }
     const nextTop = `${y}px`;
     if (pin.style.top !== nextTop) pin.style.top = nextTop;
@@ -632,7 +622,6 @@ function renderScrollBookmarks() {
   for (const [idStr, child] of existingById) {
     if (!activeIds.has(idStr)) child.remove();
   }
-  syncScrollBookmarksOffset();
 }
 
 function markBookmarkState() {
@@ -1774,10 +1763,7 @@ export function initReading(state, deps) {
       rp.turn(dir);
     }
   }, { passive: true });
-  $('view').addEventListener('scroll', () => {
-    onViewScroll();
-    syncScrollBookmarksOffset();
-  }, { passive: true });
+  $('view').addEventListener('scroll', onViewScroll, { passive: true });
   for (const type of ['wheel', 'touchmove']) $('view').addEventListener(type, () => { lastInput = performance.now(); }, { passive: true, capture: true });
   addEventListener('keydown', (e) => {
     if (!e.target?.closest?.('.panel, .popover, .hl-bar, dialog, #rail')) lastInput = performance.now();

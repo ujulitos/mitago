@@ -2138,22 +2138,19 @@ body:has(#reading:not([hidden])) {
     color: var(--rp-progress, var(--rp-ink));
 }
 
-.scroll-bookmarks-layer {
-    position: fixed;
-    inset: 0;
-    z-index: 20;
-    pointer-events: none;
-    overflow: hidden;
+.reading.has-scroll-bookmarks .bar-margin {
+    right: calc(40px + max(env(safe-area-inset-right, 0px), var(--safe-right, 0px)));
 }
 
-.scroll-bookmarks-track {
+.scroll-bookmarks-layer {
     position: absolute;
     top: 0;
     left: 0;
     right: 0;
     height: 0;
+    z-index: 20;
     pointer-events: none;
-    will-change: transform;
+    overflow: visible;
 }
 
 .scroll-bookmark-pin {
