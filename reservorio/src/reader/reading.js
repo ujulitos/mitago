@@ -553,40 +553,52 @@ async function renderMarks() {
 }
 
 function renderScrollBookmarks() {
-  const reading = $('reading');
   const viewEl = $('view');
-  if (!reading || !viewEl) return;
+  if (!viewEl) return;
   let layer = $('scroll-bookmarks-layer');
   if (!rp?.view || rp.view.mode !== 'scroll' || !marks.length || !rp.view.impl?.hosts) {
-    if (layer) layer.replaceChildren();
+    if (layer) layer.remove();
     return;
   }
-  if (!layer) {
+  if (!layer || layer.parentElement !== viewEl) {
+    layer?.remove();
     layer = document.createElement('div');
     layer.id = 'scroll-bookmarks-layer';
     layer.className = 'scroll-bookmarks-layer';
-    layer.setAttribute('aria-hidden', 'true');
-    reading.appendChild(layer);
+    viewEl.appendChild(layer);
   }
   const hosts = rp.view.impl.hosts;
-  const scrollTop = viewEl.scrollTop;
-  const viewH = viewEl.clientHeight || window.innerHeight;
-  const frag = document.createDocumentFragment();
+  const existingById = new Map();
+  for (const child of layer.children) {
+    if (child.dataset?.markId) existingById.set(child.dataset.markId, child);
+  }
+  const activeIds = new Set();
   for (const m of marks) {
     const sp = m?.pos?.spine;
     if (!Number.isInteger(sp) || sp < 0 || sp >= hosts.length) continue;
     const host = hosts[sp];
     if (!host) continue;
+    const idStr = String(m.id);
+    activeIds.add(idStr);
     const frac = Math.max(0, Math.min(1, Number(m.pos?.frac ?? 0)));
-    const y = host.offsetTop + frac * (host.offsetHeight || parseFloat(host.style.height) || 0) - scrollTop;
-    if (y < -48 || y > viewH + 48) continue;
-    const pin = document.createElement('span');
-    pin.className = 'scroll-bookmark-pin';
-    pin.style.transform = `translate3d(0, ${Math.round(y)}px, 0)`;
-    pin.append(icon('bookmarkOn', 20));
-    frag.appendChild(pin);
+    const y = Math.max(0, Math.round(host.offsetTop + frac * (host.offsetHeight || parseFloat(host.style.height) || 0)));
+    let pin = existingById.get(idStr);
+    if (!pin) {
+      pin = labelled(el('button', { type: 'button', class: 'scroll-bookmark-pin' }, icon('bookmarkOn', 20)), t('delete_bookmark'));
+      pin.dataset.markId = idStr;
+      pin.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await store.deleteBookmark(m.id);
+        await renderMarks();
+      });
+      layer.appendChild(pin);
+    }
+    const nextTop = `${y}px`;
+    if (pin.style.top !== nextTop) pin.style.top = nextTop;
   }
-  layer.replaceChildren(frag);
+  for (const [idStr, child] of existingById) {
+    if (!activeIds.has(idStr)) child.remove();
+  }
 }
 
 function markBookmarkState() {
@@ -1727,10 +1739,7 @@ export function initReading(state, deps) {
       rp.turn(dir);
     }
   }, { passive: true });
-  $('view').addEventListener('scroll', () => {
-    onViewScroll();
-    if (rp?.view?.mode === 'scroll' && marks.length) renderScrollBookmarks();
-  }, { passive: true });
+  $('view').addEventListener('scroll', onViewScroll, { passive: true });
   for (const type of ['wheel', 'touchmove']) $('view').addEventListener(type, () => { lastInput = performance.now(); }, { passive: true, capture: true });
   addEventListener('keydown', (e) => {
     if (!e.target?.closest?.('.panel, .popover, .hl-bar, dialog, #rail')) lastInput = performance.now();
@@ -1747,7 +1756,7 @@ export function initReading(state, deps) {
   });
   $('reading').addEventListener('click', (e) => {
     if (overlayWasOpen) return;
-    if (e.target.closest('#bar, #rail, #clock-widget, #page-prev, #page-next, #panel, #settings, #hl-bar, #quick-theme, #quick-bookmark')) return;
+    if (e.target.closest('#bar, #rail, #clock-widget, #page-prev, #page-next, #panel, #settings, #hl-bar, #quick-theme, #quick-bookmark, .scroll-bookmark-pin')) return;
     if (Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY) > 12) return;
     const sel = window.getSelection?.();
     if (sel && !sel.isCollapsed && String(sel).trim().length > 0) return;

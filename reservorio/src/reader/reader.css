@@ -2139,22 +2139,32 @@ body:has(#reading:not([hidden])) {
 
 .scroll-bookmarks-layer {
     position: absolute;
-    inset: 0;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 0;
     z-index: 19;
     pointer-events: none;
-    overflow: hidden;
+    overflow: visible;
 }
 
 .scroll-bookmark-pin {
     position: absolute;
     top: 0;
-    right: calc(10px + max(env(safe-area-inset-right, 0px), var(--safe-right, 0px)));
+    right: calc(4px + max(env(safe-area-inset-right, 0px), var(--safe-right, 0px)));
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     color: var(--rp-progress, var(--rp-ink));
     opacity: 0.92;
-    will-change: transform;
+    pointer-events: auto;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
 }
 
 /* Progress rail: horizontal bar in the footer just above pagination, chapter time and progress %. */
