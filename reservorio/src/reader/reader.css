@@ -1920,8 +1920,11 @@ body:has(#reading:not([hidden])) {
 }
 
 #view.rp-scroll-view {
+    z-index: 2;
+    background: transparent;
     overscroll-behavior-y: contain;
-    padding-top: calc(max(var(--rp-pad-y, 5vh), var(--safe-top-ui, max(env(safe-area-inset-top, 0px), var(--safe-top, 0px)))) + 6px) !important;
+    padding-top: 0 !important;
+    padding-inline: 0 !important;
     padding-bottom: max(35vh, calc(var(--rp-pad-y, 5vh) + 48px + max(env(safe-area-inset-bottom, 0px), var(--safe-bottom, 0px)))) !important;
 }
 
@@ -2089,6 +2092,10 @@ body:has(#reading:not([hidden])) {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     pointer-events: none;
+}
+
+.reading:not(.paged) .bar-margin {
+    z-index: 1;
 }
 
 .corner-btn {

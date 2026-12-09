@@ -125,9 +125,16 @@ const FXL_CSS = `
 const VIEW_CSS = `
 .rp-scroll-view, .rp-paged-view { -webkit-text-size-adjust: 100% !important; text-size-adjust: 100% !important; }
 .rp-scroll-view { overflow-y: auto; overflow-x: hidden; overflow-anchor: none;
-  padding-block: calc(max(var(--rp-pad-y, 5vh), var(--safe-top-ui, max(env(safe-area-inset-top, 0px), var(--safe-top, 0px)))) + 6px) max(35vh, calc(var(--rp-pad-y, 5vh) + 24px + max(env(safe-area-inset-bottom, 0px), var(--safe-bottom, 0px)))) !important;
-  padding-inline: max(var(--rp-margin-x, 10vw), max(env(safe-area-inset-left, 0px), var(--safe-left, 0px))) max(var(--rp-margin-x, 10vw), max(env(safe-area-inset-right, 0px), var(--safe-right, 0px))) !important; box-sizing: border-box; }
-.rp-scroll-view > .rp-section { display: block; }
+  padding-top: 0 !important;
+  padding-bottom: max(35vh, calc(var(--rp-pad-y, 5vh) + 24px + max(env(safe-area-inset-bottom, 0px), var(--safe-bottom, 0px)))) !important;
+  padding-inline: 0 !important; box-sizing: border-box; }
+.rp-scroll-view > .rp-scroll-top-margin {
+  display: block; position: sticky; top: 0; left: 0; right: 0; width: 100%; z-index: 18;
+  height: max(var(--rp-pad-y, 5vh), var(--safe-top-ui, max(env(safe-area-inset-top, 0px), var(--safe-top, 0px))));
+  margin: 0 0 6px 0; background: var(--rp-paper); pointer-events: none; }
+.rp-scroll-view > .rp-section {
+  display: block; position: relative; z-index: 1; box-sizing: border-box;
+  padding-inline: max(var(--rp-margin-x, 10vw), max(env(safe-area-inset-left, 0px), var(--safe-left, 0px))) max(var(--rp-margin-x, 10vw), max(env(safe-area-inset-right, 0px), var(--safe-right, 0px))) !important; }
 .rp-paged-view { overflow: hidden !important; padding: 0 !important; }
 .rp-paged-view > .rp-section { display: block; width: 100%; height: 100%; }
 /* A book of one page per section (comics, fixed layout) pairs sections in a spread. */
@@ -256,7 +263,10 @@ class ContinuousView {
       host.rp = { live: false, loading: null, height: null };
       return host;
     });
-    el.replaceChildren(...this.hosts);
+    this.topMarginEl = document.createElement('div');
+    this.topMarginEl.className = 'rp-scroll-top-margin';
+    this.topMarginEl.setAttribute('aria-hidden', 'true');
+    el.replaceChildren(this.topMarginEl, ...this.hosts);
     // A new book starts from the top: the element can still hold the previous book's
     // offset here, and the scroll event that follows would read as the user moving.
     el.scrollTop = 0;
@@ -886,6 +896,7 @@ class ContinuousView {
     this.el.classList.remove('rp-scroll-view');
     this.el.replaceChildren();
     this.el.scrollTop = 0;
+    this.topMarginEl = null;
     this.hosts = null;
   }
 }

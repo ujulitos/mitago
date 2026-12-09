@@ -549,6 +549,23 @@ const hereMark = (pos = livePos()) => {
       return false;
     });
   }
+  if (rp?.view?.mode === 'scroll' && impl?.hosts) {
+    const exact = marks.find((m) => samePlace(m.pos, pos));
+    if (exact) return exact;
+    const viewEl = $('view');
+    if (viewEl) {
+      const scrollTop = viewEl.scrollTop;
+      return marks.find((m) => {
+        const sp = m?.pos?.spine;
+        if (!Number.isInteger(sp) || sp < 0 || sp >= impl.hosts.length) return false;
+        const host = impl.hosts[sp];
+        if (!host) return false;
+        const frac = Math.max(0, Math.min(1, Number(m.pos?.frac ?? 0)));
+        const y = host.offsetTop + frac * (host.offsetHeight || parseFloat(host.style.height) || 0) - scrollTop;
+        return y >= -20 && y <= 68;
+      });
+    }
+  }
   return marks.find((m) => samePlace(m.pos, pos));
 };
 
