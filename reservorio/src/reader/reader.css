@@ -2128,6 +2128,7 @@ body:has(#reading:not([hidden])) {
 }
 
 .corner-bookmark {
+    z-index: 20;
     right: 0;
     margin: 0;
     width: 68px;
@@ -2138,14 +2139,21 @@ body:has(#reading:not([hidden])) {
 }
 
 .scroll-bookmarks-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    pointer-events: none;
+    overflow: hidden;
+}
+
+.scroll-bookmarks-track {
     position: absolute;
     top: 0;
     left: 0;
     right: 0;
     height: 0;
-    z-index: 19;
     pointer-events: none;
-    overflow: visible;
+    will-change: transform;
 }
 
 .scroll-bookmark-pin {
