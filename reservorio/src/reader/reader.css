@@ -2137,6 +2137,26 @@ body:has(#reading:not([hidden])) {
     color: var(--rp-progress, var(--rp-ink));
 }
 
+.scroll-bookmarks-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 19;
+    pointer-events: none;
+    overflow: hidden;
+}
+
+.scroll-bookmark-pin {
+    position: absolute;
+    top: 0;
+    right: calc(10px + max(env(safe-area-inset-right, 0px), var(--safe-right, 0px)));
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--rp-progress, var(--rp-ink));
+    opacity: 0.92;
+    will-change: transform;
+}
+
 /* Progress rail: horizontal bar in the footer just above pagination, chapter time and progress %. */
 .rail {
     position: absolute;

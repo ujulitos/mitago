@@ -552,18 +552,56 @@ async function renderMarks() {
   return marks;
 }
 
+function renderScrollBookmarks() {
+  const reading = $('reading');
+  const viewEl = $('view');
+  if (!reading || !viewEl) return;
+  let layer = $('scroll-bookmarks-layer');
+  if (!rp?.view || rp.view.mode !== 'scroll' || !marks.length || !rp.view.impl?.hosts) {
+    if (layer) layer.replaceChildren();
+    return;
+  }
+  if (!layer) {
+    layer = document.createElement('div');
+    layer.id = 'scroll-bookmarks-layer';
+    layer.className = 'scroll-bookmarks-layer';
+    layer.setAttribute('aria-hidden', 'true');
+    reading.appendChild(layer);
+  }
+  const hosts = rp.view.impl.hosts;
+  const scrollTop = viewEl.scrollTop;
+  const viewH = viewEl.clientHeight || window.innerHeight;
+  const frag = document.createDocumentFragment();
+  for (const m of marks) {
+    const sp = m?.pos?.spine;
+    if (!Number.isInteger(sp) || sp < 0 || sp >= hosts.length) continue;
+    const host = hosts[sp];
+    if (!host) continue;
+    const frac = Math.max(0, Math.min(1, Number(m.pos?.frac ?? 0)));
+    const y = host.offsetTop + frac * (host.offsetHeight || parseFloat(host.style.height) || 0) - scrollTop;
+    if (y < -48 || y > viewH + 48) continue;
+    const pin = document.createElement('span');
+    pin.className = 'scroll-bookmark-pin';
+    pin.style.transform = `translate3d(0, ${Math.round(y)}px, 0)`;
+    pin.append(icon('bookmarkOn', 20));
+    frag.appendChild(pin);
+  }
+  layer.replaceChildren(frag);
+}
+
 function markBookmarkState() {
   const here = !!hereMark();
   const qb = $('quick-bookmark');
   if (qb) {
     qb.setAttribute('aria-pressed', String(here));
-    if (here) qb.replaceChildren(icon('bookmarkOn', 20));
+    if (here && rp?.view?.mode !== 'scroll') qb.replaceChildren(icon('bookmarkOn', 20));
     else qb.replaceChildren();
     labelled(qb, `${here ? t('remove_bookmark') : t('add_bookmark')} (B)`);
   }
   $('mark-add').disabled = here;
   $('mark-reason').hidden = !here;
   $('mark-reason').textContent = here ? t('already_bookmarked') : '';
+  renderScrollBookmarks();
 }
 
 export async function addBookmark() {
@@ -1487,7 +1525,7 @@ export function paintFolio({ pos = livePos(), progress = undefined } = {}) {
     $('page-prev').disabled = impl.atStart;
     $('page-next').disabled = impl.atEnd;
   }
-  if (rp.view.mode === 'paged' && impl?.paginating) {
+  if (impl?.paginating) {
     setTextIfChanged($('folio'), '...');
     if ($('folio').title !== '...') $('folio').title = '...';
   } else if (folioTuple) {
@@ -1513,6 +1551,7 @@ export function paintFolio({ pos = livePos(), progress = undefined } = {}) {
   }
   if (pos) pageLine(pos);
   paintChapterTime(pos);
+  renderScrollBookmarks();
   renderTicks();
   if (!$('panel').hidden && $('panel').dataset.pane === 'toc') refreshTocPages();
 }
@@ -1536,6 +1575,7 @@ export function teardownReadingView() {
   highlightHit(null);
   $('toc')?.replaceChildren();
   $('bookmarks')?.replaceChildren();
+  $('scroll-bookmarks-layer')?.replaceChildren();
   $('hl-list')?.replaceChildren();
   $('results')?.replaceChildren();
   $('ticks')?.replaceChildren();
@@ -1687,7 +1727,10 @@ export function initReading(state, deps) {
       rp.turn(dir);
     }
   }, { passive: true });
-  $('view').addEventListener('scroll', onViewScroll, { passive: true });
+  $('view').addEventListener('scroll', () => {
+    onViewScroll();
+    if (rp?.view?.mode === 'scroll' && marks.length) renderScrollBookmarks();
+  }, { passive: true });
   for (const type of ['wheel', 'touchmove']) $('view').addEventListener(type, () => { lastInput = performance.now(); }, { passive: true, capture: true });
   addEventListener('keydown', (e) => {
     if (!e.target?.closest?.('.panel, .popover, .hl-bar, dialog, #rail')) lastInput = performance.now();

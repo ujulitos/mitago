@@ -240,6 +240,10 @@ class ContinuousView {
     this.pendingAbove = new Set(); // chapters above viewport deferred until momentum scroll ends
     this.pendingPlaceholderScale = false;
     this.pendingResizeRestore = false;
+    this.paginating = false;
+    this.paginationToken = 0;
+    this.measureEl = null;
+    this.scrollLayoutKey = '';
     this.stats = { materialized: 0, evicted: 0, maxLive: 0, corrections: 0 };
 
     el.classList.add('rp-scroll-view');
@@ -707,6 +711,7 @@ class ContinuousView {
     // Preload immediate neighbors smoothly so scrolling up or down right away has zero stall.
     if (target.spine + 1 < this.hosts.length) this.materialize(target.spine + 1);
     if (target.spine - 1 >= 0) this.materialize(target.spine - 1);
+    this.startBackgroundPagination();
   }
 
   /** Style changed (font, line height, margin): layout moves, the anchor does not. */
@@ -715,6 +720,7 @@ class ContinuousView {
     this.line = 0; // lines rewrap: show the anchor's line whole at the edge
     if (ratio !== 1) this.scalePlaceholders(ratio);
     this.restore();
+    this.startBackgroundPagination(true);
   }
 
   /** Page numbers in scroll mode: [cur, cur, total, isBookWide] */
@@ -748,7 +754,125 @@ class ContinuousView {
     this.sync();
   }
 
+  scrollLayoutCacheKey() {
+    const s = this.ctx.style;
+    const w = Math.round(this.width || this.el.clientWidth || window.innerWidth);
+    const h = Math.round(this.el.clientHeight || window.innerHeight);
+    return `scroll|${w}|${h}|${s.fontSize}|${s.lineHeight}|${s.fontFamily}|${s.letterSpacing}|${s.wordSpacing}|${s.justify}|${s.marginH}|${s.marginV}|${s.maxWidth}|${s.forceColors}`;
+  }
+
+  stopBackgroundPagination() {
+    this.paginationToken++;
+    this.paginating = false;
+    if (this.measureEl) {
+      this.measureEl.remove();
+      this.measureEl = null;
+    }
+  }
+
+  applyMeasuredHeights(heights) {
+    if (!this.hosts || !Array.isArray(heights) || heights.length !== this.hosts.length) return;
+    const curSpine = this.position?.spine ?? this.hostAtTop();
+    let deltaAbove = 0;
+    for (let i = 0; i < this.hosts.length; i++) {
+      const h = this.hosts[i];
+      if (h.rp.live) continue;
+      const nextH = Math.max(40, Math.round(Number(heights[i]) || 40));
+      const prevH = h.offsetHeight || parseFloat(h.style.height) || nextH;
+      h.rp.height = nextH;
+      h.style.height = `${nextH}px`;
+      if (i < curSpine) deltaAbove += nextH - prevH;
+    }
+    if (deltaAbove) {
+      this.el.scrollTop = Math.max(0, this.el.scrollTop + deltaAbove);
+      this.knownTop = this.el.scrollTop;
+    }
+  }
+
+  startBackgroundPagination(force = false) {
+    const n = this.hosts?.length || 0;
+    if (this.book?.tocPages || this.book?.fixedLayout || n <= 1) {
+      this.paginating = false;
+      return;
+    }
+    const key = this.scrollLayoutCacheKey();
+    if (!force && key === this.scrollLayoutKey && !this.paginating) return;
+    this.stopBackgroundPagination();
+    this.scrollLayoutKey = key;
+    const token = this.paginationToken;
+
+    const cached = this.ctx.getPageMap?.(key);
+    if (Array.isArray(cached) && cached.length === n) {
+      this.applyMeasuredHeights(cached);
+      this.paginating = false;
+      this.ctx.onLayout?.();
+      return;
+    }
+
+    this.paginating = true;
+    this.ctx.onLayout?.();
+
+    const w = Math.max(200, Math.round(this.el.clientWidth || this.width || window.innerWidth));
+    const measureWrap = document.createElement('div');
+    measureWrap.className = 'rp-scroll-view';
+    measureWrap.setAttribute('aria-hidden', 'true');
+    measureWrap.style.cssText = `position:fixed;left:0;top:0;z-index:-1;width:${w}px;height:auto;visibility:hidden;opacity:0;pointer-events:none;overflow:hidden;`;
+    for (const prop of ['--rp-font-size', '--rp-line-height', '--rp-margin', '--rp-margin-x', '--rp-pad-y', '--rp-max-width']) {
+      const val = this.el.style.getPropertyValue(prop);
+      if (val) measureWrap.style.setProperty(prop, val);
+    }
+    const mHost = document.createElement('section');
+    mHost.className = 'rp-section';
+    mHost.attachShadow({ mode: 'open' });
+    measureWrap.appendChild(mHost);
+    (this.el.parentElement || document.body).appendChild(measureWrap);
+    this.measureEl = measureWrap;
+
+    (async () => {
+      const heights = new Array(n);
+      try {
+        for (let i = 0; i < n; i++) {
+          if (token !== this.paginationToken || !this.hosts) return;
+          const existing = this.hosts[i];
+          if (existing?.rp?.live && existing.offsetHeight > 0) {
+            heights[i] = Math.max(40, Math.round(existing.offsetHeight));
+            continue;
+          }
+          await new Promise((r) => setTimeout(r, 0));
+          if (token !== this.paginationToken || !this.hosts) return;
+          const loaded = await this.ctx.load(i);
+          if (token !== this.paginationToken || !this.hosts) return;
+          mHost.shadowRoot.adoptedStyleSheets = [...loaded.sheets, ...this.ctx.sheets];
+          mHost.shadowRoot.replaceChildren(loaded.wrap.cloneNode(true));
+          markJustify(mHost.shadowRoot.firstElementChild);
+          void mHost.offsetHeight;
+          heights[i] = Math.max(40, Math.round(mHost.getBoundingClientRect().height || mHost.offsetHeight || 40));
+          mHost.shadowRoot.replaceChildren();
+        }
+        if (token !== this.paginationToken || !this.hosts) return;
+        if (this.measureEl === measureWrap) {
+          measureWrap.remove();
+          this.measureEl = null;
+        }
+        this.applyMeasuredHeights(heights);
+        this.paginating = false;
+        this.ctx.setPageMap?.(key, heights);
+        this.ctx.onLayout?.();
+      } catch {
+        if (token === this.paginationToken) {
+          this.paginating = false;
+          if (this.measureEl === measureWrap) {
+            measureWrap.remove();
+            this.measureEl = null;
+          }
+          this.ctx.onLayout?.();
+        }
+      }
+    })();
+  }
+
   destroy() {
+    this.stopBackgroundPagination();
     cancelAnimationFrame(this.scrollRaf);
     clearTimeout(this.settleTimer);
     this.pendingAbove.clear();
@@ -945,7 +1069,7 @@ class PagedView {
     measureWrap.className = 'rp-paged-view';
     if (span === 2) measureWrap.classList.add('rp-spread');
     measureWrap.setAttribute('aria-hidden', 'true');
-    measureWrap.style.cssText = `position:fixed;left:-99999px;top:0;width:${pw}px;height:${ph}px;visibility:hidden;pointer-events:none;overflow:hidden;contain:layout style;direction:${rev ? 'rtl' : 'ltr'};`;
+    measureWrap.style.cssText = `position:fixed;left:0;top:0;z-index:-1;width:${pw}px;height:${ph}px;visibility:hidden;opacity:0;pointer-events:none;overflow:hidden;direction:${rev ? 'rtl' : 'ltr'};`;
     for (const prop of ['--rp-font-size', '--rp-line-height', '--rp-margin', '--rp-margin-x', '--rp-pad-y', '--rp-max-width']) {
       const val = this.el.style.getPropertyValue(prop);
       if (val) measureWrap.style.setProperty(prop, val);
@@ -971,6 +1095,7 @@ class PagedView {
           const loaded = await this.ctx.load(i);
           if (token !== this.paginationToken || !this.host) return;
           this.fill(mHost, i, loaded);
+          void measureWrap.offsetWidth;
           const pg = Math.max(1, Math.ceil((measureWrap.scrollWidth - 1) / cw));
           this.spinePages.set(i, pg);
           mHost.shadowRoot.replaceChildren();
