@@ -35,7 +35,7 @@ export function normalizeJustify(v) {
 
 export const STYLE_DEFAULTS = Object.freeze({
   fontSize: 18, fontFamily: 'condensed', lineHeight: 1.4, margin: 120, marginV: 10, marginH: 20, maxWidth: 900, forceColors: false,
-  letterSpacing: 0, wordSpacing: 0, justify: 'left', spread: 'auto',
+  letterSpacing: 0, wordSpacing: 0, justify: 'left', spread: 'auto', fontWeight: 0,
 });
 const FAMILIES = {
   condensed: '"Roboto Condensed", "Arial Narrow", sans-serif',
@@ -768,7 +768,7 @@ class ContinuousView {
     const s = this.ctx.style;
     const w = Math.round(this.width || this.el.clientWidth || window.innerWidth);
     const h = Math.round(this.el.clientHeight || window.innerHeight);
-    return `scroll|${w}|${h}|${s.fontSize}|${s.lineHeight}|${s.fontFamily}|${s.letterSpacing}|${s.wordSpacing}|${s.justify}|${s.marginH}|${s.marginV}|${s.maxWidth}|${s.forceColors}`;
+    return `scroll|${w}|${h}|${s.fontSize}|${s.lineHeight}|${s.fontFamily}|${s.letterSpacing}|${s.wordSpacing}|${s.fontWeight}|${s.justify}|${s.marginH}|${s.marginV}|${s.maxWidth}|${s.forceColors}`;
   }
 
   stopBackgroundPagination() {
@@ -1027,7 +1027,7 @@ class PagedView {
     this.pages = !this.root ? 1 : pair ? 1 : count(el.scrollWidth);
     this.overflow = pair && this.panes().some((h) => h.shadowRoot.firstElementChild && count(h.scrollWidth) > 1);
     const s = this.ctx.style;
-    const key = `${span}|${pair}|${Math.round(cw)}|${Math.round(this.colH)}|${m}|${padY}|${padYBottom}|${s.fontSize}|${s.lineHeight}|${s.fontFamily}|${s.letterSpacing}|${s.wordSpacing}|${s.justify}|${s.maxWidth}|${s.forceColors}`;
+    const key = `${span}|${pair}|${Math.round(cw)}|${Math.round(this.colH)}|${m}|${padY}|${padYBottom}|${s.fontSize}|${s.lineHeight}|${s.fontFamily}|${s.letterSpacing}|${s.wordSpacing}|${s.fontWeight}|${s.justify}|${s.maxWidth}|${s.forceColors}`;
     const keyChanged = key !== this.layoutCacheKey;
     if (keyChanged) {
       this.spinePages.clear();
@@ -1447,6 +1447,7 @@ export function createView(el, book, loader, { mode = 'scroll', style = {}, onPo
       fam ? `${text} { font-family: ${fam} !important; }` : '',
       s.letterSpacing ? `${text} { letter-spacing: ${s.letterSpacing}em !important; }` : '',
       s.wordSpacing ? `${text} { word-spacing: ${s.wordSpacing}em !important; }` : '',
+      Number(s.fontWeight) > 0 ? `${text} { font-weight: ${Math.round(s.fontWeight)} !important; }\n.rp-body :is(b, strong, h1, h2, h3, h4, h5, h6, th), .rp-body :is(b, strong, h1, h2, h3, h4, h5, h6, th) * { font-weight: ${Math.min(900, Math.round(s.fontWeight) + 300)} !important; }` : '',
       justifyCss,
       s.forceColors ? FORCED_COLORS : '',
     ].join('\n'));

@@ -18,6 +18,14 @@ export const MEASURES = { narrow: 30, medium: 35, wide: 44 }; // em: ~62, ~72, ~
 export const READER_DEFAULTS = { ...STYLE_DEFAULTS, marginV: 10, marginH: 20 };
 const SIZES = { min: 12, max: 36, step: 1 };
 const LINE_HEIGHTS = { min: 1.1, max: 2.4, step: 0.05 };
+// Text weight: on-screen levels 1–10 mapped evenly onto CSS font-weight 100–900.
+const WEIGHT_LEVELS = { min: 1, max: 10, default: 4 };
+const weightOfLevel = (lvl) => Math.round(100 + (lvl - 1) * (800 / (WEIGHT_LEVELS.max - 1)));
+const levelOfWeight = (w) => {
+  const n = Number(w);
+  if (!Number.isFinite(n) || n <= 0) return WEIGHT_LEVELS.default;
+  return Math.min(WEIGHT_LEVELS.max, Math.max(WEIGHT_LEVELS.min, Math.round(1 + ((n - 100) * (WEIGHT_LEVELS.max - 1)) / 800)));
+};
 const MARGIN_V = { min: 10, max: 30, step: 1 };
 const MARGIN_H = { min: 10, max: 60, step: 1 };
 const BRIGHTNESS = { min: 15, max: 100, step: 5, maxDim: 0.82 };
@@ -722,6 +730,12 @@ export function bumpSize(dir) {
   if (next !== rp.view.style.fontSize) return setStyle({ fontSize: next });
 }
 
+function bumpWeight(dir) {
+  const cur = levelOfWeight(rp.view.style.fontWeight);
+  const next = Math.min(WEIGHT_LEVELS.max, Math.max(WEIGHT_LEVELS.min, cur + dir));
+  if (next !== cur || !(Number(rp.view.style.fontWeight) > 0)) return setStyle({ fontWeight: weightOfLevel(next) });
+}
+
 function bumpLineHeight(dir) {
   const cur = Number(rp.view.style.lineHeight ?? 1.4);
   const next = Number(Math.min(LINE_HEIGHTS.max, Math.max(LINE_HEIGHTS.min, cur + dir * LINE_HEIGHTS.step)).toFixed(2));
@@ -754,6 +768,19 @@ function syncSettings() {
   const validFonts = new Set(['condensed', 'source_sans', 'fira_condensed', 'atkinson', 'noto_sans', 'asap_condensed', 'sofia_condensed', 'barlow_condensed', 'reddit_condensed']);
   const activeFont = validFonts.has(s.fontFamily) ? s.fontFamily : (s.fontFamily === 'readable' ? 'atkinson' : 'condensed');
   segs.font?.set(activeFont);
+
+  const wLvl = levelOfWeight(s.fontWeight);
+  if ($('weight-val')) $('weight-val').textContent = String(wLvl);
+  const wDown = $('weight-down');
+  const wUp = $('weight-up');
+  if (wDown) {
+    wDown.disabled = wLvl <= WEIGHT_LEVELS.min;
+    labelled(wDown, wDown.disabled ? t('lightest_text') : t('lighter_text'));
+  }
+  if (wUp) {
+    wUp.disabled = wLvl >= WEIGHT_LEVELS.max;
+    labelled(wUp, wUp.disabled ? t('boldest_text') : t('bolder_text'));
+  }
 
   const lh = Number(Number(s.lineHeight ?? 1.4).toFixed(2));
   if ($('lh-val')) $('lh-val').textContent = lh.toFixed(2);
@@ -941,6 +968,7 @@ function initSettings() {
     label,
     content: [el('span', { style: `font-family:${fontCss}`, textContent: shortLabel })],
   })), (v) => setStyle({ fontFamily: v }));
+  wireStepper('weight-down', 'weight-up', bumpWeight);
   wireStepper('lh-down', 'lh-up', bumpLineHeight);
   const steps = (id, values, icons, key) => $(id) && radioGroup($(id), values.map((v, i) => ({
     value: v, label: t(['spacing_book', 'spacing_wide', 'spacing_wider'][i]), content: [icon(icons[i], 18)],
