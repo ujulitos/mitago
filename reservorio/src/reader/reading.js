@@ -18,8 +18,8 @@ export const MEASURES = { narrow: 30, medium: 35, wide: 44 }; // em: ~62, ~72, ~
 export const READER_DEFAULTS = { ...STYLE_DEFAULTS, marginV: 10, marginH: 20 };
 const SIZES = { min: 12, max: 36, step: 1 };
 const LINE_HEIGHTS = { min: 1.1, max: 2.4, step: 0.05 };
-// Text weight: on-screen levels 1–10 mapped evenly onto CSS font-weight 100–900.
-const WEIGHT_LEVELS = { min: 1, max: 10, default: 4 };
+// Text weight: on-screen levels 1–20 mapped evenly onto CSS font-weight 100–900.
+const WEIGHT_LEVELS = { min: 1, max: 20, default: 8 };
 const weightOfLevel = (lvl) => Math.round(100 + (lvl - 1) * (800 / (WEIGHT_LEVELS.max - 1)));
 const levelOfWeight = (w) => {
   const n = Number(w);
