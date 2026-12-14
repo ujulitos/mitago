@@ -5,7 +5,8 @@
 import '../lib/chrome-shim.js';
 import { openAny, extractBookStats, ensureSpineMetrics } from '../core/formats.js';
 import { createLoader } from '../core/loader.js';
-import { createView, spineWeightsOf } from '../core/render.js';
+import { createView, registerFontFamily, spineWeightsOf } from '../core/render.js';
+import { hasCustomFont, loadAllCustomFonts } from '../lib/custom-fonts.js';
 import { openStore, bookKey, savePositionMirror } from '../core/store.js';
 import { atProgress, START } from '../core/position.js';
 import { icon } from '../lib/icons.js';
@@ -311,7 +312,7 @@ async function show(book, id, { push = false, meta = null } = {}) {
   const mhNum = Number(rawStyle.marginH);
   rawStyle.marginH = (!Number.isFinite(mhNum) || mhNum > 60 || mhNum < 10) ? 20 : mhNum;
   const validFonts = new Set(['condensed', 'source_sans', 'fira_condensed', 'atkinson', 'noto_sans', 'asap_condensed', 'sofia_condensed', 'barlow_condensed', 'reddit_condensed']);
-  if (!validFonts.has(rawStyle.fontFamily)) {
+  if (!validFonts.has(rawStyle.fontFamily) && !hasCustomFont(rawStyle.fontFamily)) {
     rawStyle.fontFamily = rawStyle.fontFamily === 'readable' ? 'atkinson' : 'condensed';
   }
   const em = typeof rawStyle.measure === 'number' ? rawStyle.measure : (MEASURES[rawStyle.measure] ?? 35);
@@ -841,9 +842,11 @@ if (isAppleTouch) {
 }
 
 localizeDom();
-initLibrary({ store: await storeReady, openBook: (id) => openStored(id), pickFile, addFiles: addFilesToLibrary });
-initReading(rp, { store: await storeReady, onBack: backToLibrary, onConfigChange: markConfigDirty });
-initHighlights(rp, { store: await storeReady });
+const storeInstance = await storeReady;
+await loadAllCustomFonts(storeInstance, registerFontFamily).catch(() => {});
+initLibrary({ store: storeInstance, openBook: (id) => openStored(id), pickFile, addFiles: addFilesToLibrary });
+initReading(rp, { store: storeInstance, onBack: backToLibrary, onConfigChange: markConfigDirty });
+initHighlights(rp, { store: storeInstance });
 const veilIcon = $('veil-icon');
 if (veilIcon) {
   const img = document.createElement('img');

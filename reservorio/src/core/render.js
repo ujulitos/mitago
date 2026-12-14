@@ -48,6 +48,13 @@ const FAMILIES = {
   barlow_condensed: '"Barlow Condensed", sans-serif',
   reddit_condensed: '"Reddit Sans Condensed", sans-serif',
 };
+const CUSTOM_FAMILIES = new Map();
+export function registerFontFamily(id, css) {
+  if (id && css) CUSTOM_FAMILIES.set(id, css);
+}
+export function unregisterFontFamily(id) {
+  if (id) CUSTOM_FAMILIES.delete(id);
+}
 const FORCED_COLORS = `
 .rp-body { color: var(--rp-ink) !important; background: transparent !important; }
 .rp-body :not(img, svg, svg *, video) { color: inherit !important; background-color: transparent !important; border-color: var(--rp-rule, currentColor) !important; }
@@ -1432,7 +1439,7 @@ export function createView(el, book, loader, { mode = 'scroll', style = {}, onPo
     el.style.setProperty('--rp-pad-y', padYVh);
     el.parentElement?.style.setProperty('--rp-pad-y', padYVh);
     el.style.setProperty('--rp-max-width', `${s.maxWidth ?? 900}px`);
-    const fam = FAMILIES[s.fontFamily] ?? (s.fontFamily === 'readable' ? FAMILIES.atkinson : FAMILIES.condensed);
+    const fam = FAMILIES[s.fontFamily] ?? CUSTOM_FAMILIES.get(s.fontFamily) ?? (s.fontFamily === 'readable' ? FAMILIES.atkinson : FAMILIES.condensed);
     const text = '.rp-body, .rp-body :not(code, kbd, samp, pre, pre *)';
     const justifyMode = normalizeJustify(s.justify);
     const justifyCss = {

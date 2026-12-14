@@ -5,6 +5,8 @@
 import { icon } from '../lib/icons.js';
 import { t, tn } from '../lib/i18n.js';
 import { THEMES, applyTheme } from '../lib/theme.js';
+import { downloadGoogleFont, getCustomFontList, hasCustomFont, loadGoogleFontDirectory, previewGoogleFont, registerCustomFont, unregisterCustomFont } from '../lib/custom-fonts.js';
+import { registerFontFamily, unregisterFontFamily } from '../core/render.js';
 import { STYLE_DEFAULTS, normalizeJustify, spineWeightsOf } from '../core/render.js';
 import { EFFECTS, reducedMotion } from '../core/turn.js';
 import { indexSection, search } from '../core/search.js';
@@ -786,7 +788,7 @@ function syncSettings() {
   labelled(down, down.disabled ? t('smallest_size') : `${t('smaller_text')} (−)`);
   labelled(up, up.disabled ? t('largest_size') : `${t('larger_text')} (+)`);
   const validFonts = new Set(['condensed', 'source_sans', 'fira_condensed', 'atkinson', 'noto_sans', 'asap_condensed', 'sofia_condensed', 'barlow_condensed', 'reddit_condensed']);
-  const activeFont = validFonts.has(s.fontFamily) ? s.fontFamily : (s.fontFamily === 'readable' ? 'atkinson' : 'condensed');
+  const activeFont = (validFonts.has(s.fontFamily) || hasCustomFont(s.fontFamily)) ? s.fontFamily : (s.fontFamily === 'readable' ? 'atkinson' : 'condensed');
   segs.font?.set(activeFont);
 
   const wLvl = levelOfWeight(s.fontWeight);
@@ -970,9 +972,199 @@ function wireStepper(downId, upId, onStep) {
   bind($(upId), 'plus', 1);
 }
 
+function initFontsModal(rebuildFontGroup, getHiddenBuiltins, restoreBuiltinFont) {
+  const btn = $('btn-manage-fonts');
+  const dialog = $('fonts-modal');
+  const closeBtn = $('fonts-modal-close');
+  const form = $('fonts-google-form');
+  const input = $('fonts-google-input');
+  const previewBtn = $('fonts-google-btn');
+  const statusEl = $('fonts-status');
+  const previewWrap = $('fonts-preview');
+  const previewName = $('fonts-preview-name');
+  const previewSample = $('fonts-preview-sample');
+  const previewDlBtn = $('fonts-preview-download');
+  const catalogEl = $('fonts-catalog');
+  if (!btn || !dialog) return;
+
+  btn.replaceChildren(icon('plus', 15));
+  closeBtn?.replaceChildren(icon('close', 18));
+
+  const setStatus = (msg, isError = false) => {
+    if (!statusEl) return;
+    statusEl.textContent = msg || '';
+    statusEl.hidden = !msg;
+    statusEl.classList.toggle('is-error', Boolean(isError));
+  };
+
+  let busy = false;
+  let currentPreview = '';
+  const setBusy = (on) => {
+    busy = on;
+    if (previewBtn) previewBtn.disabled = on;
+    if (previewDlBtn) previewDlBtn.disabled = on;
+  };
+
+  const isAlreadyInstalled = (name) => {
+    const low = name.toLowerCase();
+    return getCustomFontList().some((f) => f.name.toLowerCase() === low);
+  };
+
+  const handlePreview = async (fontName) => {
+    if (busy) return;
+    const clean = String(fontName || '').trim();
+    if (!clean) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setStatus(t('fonts_offline'), true);
+      return;
+    }
+    setBusy(true);
+    setStatus(t('fonts_previewing', clean));
+    try {
+      const loadedName = await previewGoogleFont(clean);
+      currentPreview = loadedName;
+      if (previewName) previewName.textContent = loadedName;
+      if (previewSample) previewSample.style.fontFamily = `"${loadedName}", serif`;
+      if (previewWrap) previewWrap.hidden = false;
+      const installed = isAlreadyInstalled(loadedName);
+      if (previewDlBtn) {
+        previewDlBtn.hidden = installed;
+        previewDlBtn.disabled = installed;
+        previewDlBtn.textContent = t('download_font');
+      }
+      setStatus('');
+    } catch (err) {
+      const code = err?.message || '';
+      if (code === 'offline') setStatus(t('fonts_offline'), true);
+      else if (code === 'not-found') setStatus(t('fonts_not_found', clean), true);
+      else setStatus(t('fonts_download_error'), true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleGoogleDownload = async (fontName) => {
+    if (busy) return;
+    const clean = String(fontName || '').trim();
+    if (!clean) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setStatus(t('fonts_offline'), true);
+      return;
+    }
+    setBusy(true);
+    setStatus(t('fonts_downloading', clean));
+    try {
+      const rec = await downloadGoogleFont(clean);
+      await store.putFont(rec);
+      await registerCustomFont(rec, registerFontFamily);
+      rebuildFontGroup();
+      renderCatalog();
+      if (rp?.view) await setStyle({ fontFamily: rec.id });
+      if (previewDlBtn) {
+        previewDlBtn.hidden = true;
+        previewDlBtn.disabled = true;
+      }
+      setStatus(t('fonts_added', rec.name));
+    } catch (err) {
+      const code = err?.message || '';
+      if (code === 'offline') setStatus(t('fonts_offline'), true);
+      else if (code === 'not-found') setStatus(t('fonts_not_found', clean), true);
+      else setStatus(t('fonts_download_error'), true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  let directory = [];
+  const renderCatalog = () => {
+    if (!catalogEl) return;
+    const q = (input?.value || '').trim().toLowerCase();
+    if (!q) {
+      catalogEl.replaceChildren();
+      return;
+    }
+    const hiddenBuiltins = getHiddenBuiltins();
+    const installedNames = new Set(getCustomFontList().map((f) => f.name.toLowerCase()));
+    const builtinNames = hiddenBuiltins.map(([, label]) => label);
+    const pool = [...new Set([...builtinNames, ...directory])];
+    const starts = [];
+    const contains = [];
+    for (const name of pool) {
+      const low = name.toLowerCase();
+      if (low.startsWith(q)) starts.push(name);
+      else if (low.includes(q)) contains.push(name);
+    }
+    const matches = [...starts, ...contains].slice(0, 24);
+    catalogEl.replaceChildren(...matches.map((name) => {
+      const hiddenEntry = hiddenBuiltins.find(([, label]) => label.toLowerCase() === name.toLowerCase());
+      const installed = !hiddenEntry && installedNames.has(name.toLowerCase());
+      const b = el('button', { type: 'button', textContent: name });
+      if (installed) {
+        b.classList.add('is-installed');
+      }
+      b.addEventListener('click', () => {
+        if (hiddenEntry) {
+          restoreBuiltinFont(hiddenEntry[0]);
+          renderCatalog();
+          setStatus(t('fonts_added', hiddenEntry[1]));
+          return;
+        }
+        if (installed) {
+          const existing = getCustomFontList().find((f) => f.name.toLowerCase() === name.toLowerCase());
+          if (existing) {
+            currentPreview = existing.name;
+            if (previewName) previewName.textContent = existing.name;
+            if (previewSample) previewSample.style.fontFamily = `"${existing.cssFamily}", serif`;
+            if (previewWrap) previewWrap.hidden = false;
+            if (previewDlBtn) { previewDlBtn.hidden = true; previewDlBtn.disabled = true; }
+            setStatus('');
+            return;
+          }
+        }
+        if (input) input.value = name;
+        handlePreview(name);
+      });
+      return b;
+    }));
+  };
+
+  btn.addEventListener('click', () => {
+    currentPreview = '';
+    if (previewWrap) previewWrap.hidden = true;
+    const offline = navigator.onLine === false;
+    setStatus(offline ? t('fonts_offline') : '', offline);
+    if (input) input.value = '';
+    renderCatalog();
+    if (!dialog.open) dialog.showModal();
+    if (!offline && !directory.length) {
+      loadGoogleFontDirectory().then((list) => {
+        directory = list;
+        if ((input?.value || '').trim()) renderCatalog();
+      }).catch(() => {});
+    }
+  });
+
+  closeBtn?.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('cancel', (e) => e.preventDefault());
+
+  input?.addEventListener('input', () => {
+    setStatus('');
+    renderCatalog();
+  });
+
+  form?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    handlePreview(input?.value);
+  });
+
+  previewDlBtn?.addEventListener('click', () => {
+    if (currentPreview) handleGoogleDownload(currentPreview);
+  });
+}
+
 function initSettings() {
   wireStepper('size-down', 'size-up', bumpSize);
-  const fontOptions = [
+  const baseFontOptions = [
     ['condensed', 'Roboto Condensed', 'Roboto', '"Roboto Condensed", "Arial Narrow", sans-serif'],
     ['sofia_condensed', 'Sofia Sans Condensed', 'Sofia', '"Sofia Sans Condensed", sans-serif'],
     ['barlow_condensed', 'Barlow Condensed', 'Barlow', '"Barlow Condensed", sans-serif'],
@@ -983,11 +1175,113 @@ function initSettings() {
     ['noto_sans', 'Noto Sans', 'Noto', '"Noto Sans", sans-serif'],
     ['atkinson', 'Atkinson Hyperlegible', 'Atkinson', '"Atkinson Hyperlegible", sans-serif'],
   ];
-  segs.font = radioGroup($('seg-font'), fontOptions.map(([v, label, shortLabel, fontCss]) => ({
-    value: v,
-    label,
-    content: [el('span', { style: `font-family:${fontCss}`, textContent: shortLabel })],
-  })), (v) => setStyle({ fontFamily: v }));
+  let hiddenFonts = new Set();
+  try {
+    const raw = localStorage.getItem('rp-setting:hidden_fonts');
+    if (raw) hiddenFonts = new Set(JSON.parse(raw));
+  } catch {}
+  store.getSetting('hidden_fonts', []).then((saved) => {
+    if (Array.isArray(saved)) {
+      hiddenFonts = new Set(saved.filter((id) => id !== 'condensed'));
+      rebuildFontGroup();
+    }
+  }).catch(() => {});
+
+  const saveHiddenFonts = async () => {
+    hiddenFonts.delete('condensed');
+    await store.setSetting('hidden_fonts', [...hiddenFonts], { db: true });
+    onConfigChange?.('hidden_fonts');
+  };
+
+  const confirmDeleteFontModal = (label) => new Promise((resolve) => {
+    const dlg = $('font-delete-modal');
+    const msg = $('font-delete-msg');
+    const cancelBtn = $('font-delete-cancel');
+    const okBtn = $('font-delete-confirm');
+    if (!dlg || !cancelBtn || !okBtn) {
+      resolve(window.confirm(t('confirm_delete_font', label)));
+      return;
+    }
+    if (msg) msg.textContent = t('confirm_delete_font', label);
+    const cleanup = (result) => {
+      cancelBtn.removeEventListener('click', onCancel);
+      okBtn.removeEventListener('click', onOk);
+      dlg.removeEventListener('cancel', onDialogCancel);
+      if (dlg.open) dlg.close();
+      resolve(result);
+    };
+    const onCancel = () => cleanup(false);
+    const onOk = () => cleanup(true);
+    const onDialogCancel = (e) => { e.preventDefault(); cleanup(false); };
+    cancelBtn.addEventListener('click', onCancel);
+    okBtn.addEventListener('click', onOk);
+    dlg.addEventListener('cancel', onDialogCancel);
+    dlg.showModal();
+  });
+
+  const deleteFontOption = async (id, label) => {
+    if (id === 'condensed') return;
+    if (!(await confirmDeleteFontModal(label || id))) return;
+    if (hasCustomFont(id)) {
+      await store.deleteFont(id);
+      unregisterCustomFont(id, unregisterFontFamily);
+    } else {
+      hiddenFonts.add(id);
+      await saveHiddenFonts();
+    }
+    if (rp?.view?.style?.fontFamily === id) {
+      await setStyle({ fontFamily: 'condensed' });
+    }
+    rebuildFontGroup();
+  };
+
+  const restoreBuiltinFont = async (id) => {
+    if (!hiddenFonts.has(id)) return;
+    hiddenFonts.delete(id);
+    await saveHiddenFonts();
+    rebuildFontGroup();
+    if (rp?.view) await setStyle({ fontFamily: id });
+  };
+
+  const rebuildFontGroup = () => {
+    const visibleBuiltins = baseFontOptions.filter(([v]) => v === 'condensed' || !hiddenFonts.has(v));
+    const custom = getCustomFontList().map((f) => [
+      f.id,
+      f.name,
+      f.name.length > 10 ? f.name.split(' ')[0] : f.name,
+      `"${f.cssFamily}", serif`,
+    ]);
+    const all = [...visibleBuiltins, ...custom];
+    segs.font = radioGroup($('seg-font'), all.map(([v, label, shortLabel, fontCss]) => ({
+      value: v,
+      label,
+      content: [el('span', { style: `font-family:${fontCss}`, textContent: shortLabel })],
+    })), (v) => setStyle({ fontFamily: v }));
+    // Attach inline delete button to every font except default Roboto Condensed ('condensed').
+    for (const b of $('seg-font')?.querySelectorAll('button[data-value]') ?? []) {
+      const val = b.dataset.value;
+      if (!val || val === 'condensed') continue;
+      b.classList.add('font-has-del');
+      const del = labelled(el('span', { role: 'button', tabindex: '0', class: 'font-del-btn' }, icon('close', 14)), t('delete_font'));
+      const onDel = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        deleteFontOption(val, b.getAttribute('aria-label') || b.textContent);
+      };
+      del.addEventListener('click', onDel);
+      del.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') onDel(e);
+      });
+      b.append(del);
+    }
+    if (rp?.view?.style) syncSettings();
+  };
+  rebuildFontGroup();
+  initFontsModal(
+    rebuildFontGroup,
+    () => baseFontOptions.filter(([v]) => v !== 'condensed' && hiddenFonts.has(v)),
+    restoreBuiltinFont,
+  );
   wireStepper('weight-down', 'weight-up', bumpWeight);
   wireStepper('lh-down', 'lh-up', bumpLineHeight);
   const steps = (id, values, icons, key) => $(id) && radioGroup($(id), values.map((v, i) => ({
@@ -1839,7 +2133,8 @@ export function initReading(state, deps) {
     tapStartX = e.clientX;
     tapStartY = e.clientY;
     overlayWasOpen = !$('panel').hidden || !$('hl-bar').hidden;
-    if (!$('panel').hidden && !e.target.closest('#panel, [aria-controls="panel"], #panel-close')) closePanel(false);
+    if ($('fonts-modal')?.open || $('font-delete-modal')?.open) return;
+    if (!$('panel').hidden && !e.target.closest('#panel, [aria-controls="panel"], #panel-close, #fonts-modal, #font-delete-modal')) closePanel(false);
   });
   $('reading').addEventListener('click', (e) => {
     if (overlayWasOpen) return;

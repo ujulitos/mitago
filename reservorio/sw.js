@@ -1,7 +1,7 @@
 // PWA Service Worker for El Reservorio WebApp
 // Enables full 100% offline reading on any device (phone, tablet, computer)
 
-const CACHE_NAME = 'el-reservorio-pwa-v247';
+const CACHE_NAME = 'el-reservorio-pwa-v256';
 
 const STATIC_ASSETS = [
   './',
@@ -20,6 +20,7 @@ const STATIC_ASSETS = [
   './src/lib/theme-boot.js',
   './src/lib/base.css',
   './src/lib/fonts.css',
+  './src/lib/custom-fonts.js',
   './src/lib/chrome-shim.js',
   './src/lib/i18n.js',
   './src/lib/i18n-es.js',

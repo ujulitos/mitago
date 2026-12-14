@@ -12,7 +12,7 @@
 //   stats     { bookId, ms, days: { <localDay>: ms }, firstAt, lastAt }                                             (v2)
 
 const DB_NAME = 'readpane';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 const req = (r) => new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
 const done = (tx) => new Promise((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onerror = tx.onabort = () => reject(tx.error); });
@@ -71,6 +71,9 @@ export async function openStore(name = DB_NAME) {
     if (e.oldVersion < 2) {
       db.createObjectStore('highlights', { keyPath: 'id', autoIncrement: true }).createIndex('bookId', 'bookId');
       db.createObjectStore('stats', { keyPath: 'bookId' });
+    }
+    if (e.oldVersion < 3) {
+      db.createObjectStore('fonts', { keyPath: 'id' });
     }
   };
   const db = await req(open);
@@ -274,6 +277,15 @@ export async function openStore(name = DB_NAME) {
       const store = tx.objectStore('settings');
       for (const entry of updates) store.put(entry);
       for (const key of deleteKeys) store.delete(key);
+      await done(tx);
+    },
+
+    // ---- custom fonts (v3) ------------------------------------------------------------
+    listFonts: () => req(db.transaction('fonts').objectStore('fonts').getAll()),
+    putFont: (rec) => put('fonts', rec),
+    async deleteFont(id) {
+      const tx = db.transaction('fonts', 'readwrite');
+      tx.objectStore('fonts').delete(id);
       await done(tx);
     },
 

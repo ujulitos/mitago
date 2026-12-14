@@ -367,7 +367,10 @@
 
             <div id="settings" class="pane" hidden>
                 <div class="set-row col">
-                    <span class="set-label" id="lbl-font" data-i18n="font"></span>
+                    <div class="set-label-row">
+                        <span class="set-label" id="lbl-font" data-i18n="font"></span>
+                        <button id="btn-manage-fonts" class="set-add-btn" type="button" data-i18n-aria="manage_fonts" data-i18n-title="manage_fonts"></button>
+                    </div>
                     <div class="segmented wide" role="radiogroup" aria-labelledby="lbl-font" id="seg-font"></div>
                 </div>
                 <div class="set-row">
@@ -441,6 +444,40 @@
         <h2 id="keys-title" data-i18n="keyboard_shortcuts"></h2>
         <dl id="keys-list" class="keys-list"></dl>
         <button id="keys-close" class="tool strong" type="button" data-i18n="close_panel"></button>
+    </dialog>
+
+    <dialog id="fonts-modal" class="fonts-modal" aria-labelledby="fonts-modal-title">
+        <div class="fonts-modal-head">
+            <h2 id="fonts-modal-title" data-i18n="manage_fonts"></h2>
+            <button id="fonts-modal-close" class="icon-btn" type="button" data-i18n-aria="close_panel" data-i18n-title="close_panel"></button>
+        </div>
+        <div class="fonts-modal-body">
+            <form id="fonts-google-form" class="fonts-google-form" role="search">
+                <input id="fonts-google-input" type="search" autocomplete="off" spellcheck="false" data-i18n-placeholder="google_fonts_placeholder" data-i18n-aria="google_fonts_placeholder">
+            </form>
+            <p id="fonts-status" class="fonts-status" role="status" hidden></p>
+            <div id="fonts-preview" class="fonts-preview" hidden>
+                <div class="fonts-preview-head">
+                    <strong id="fonts-preview-name"></strong>
+                    <button id="fonts-preview-download" class="tool strong" type="button" data-i18n="download_font"></button>
+                </div>
+                <p id="fonts-preview-sample" class="fonts-preview-sample" data-i18n="font_preview_sample"></p>
+            </div>
+            <div id="fonts-catalog" class="fonts-catalog"></div>
+        </div>
+    </dialog>
+
+    <dialog id="font-delete-modal" class="fonts-modal font-delete-modal" aria-labelledby="font-delete-title">
+        <div class="fonts-modal-head">
+            <h2 id="font-delete-title" data-i18n="delete_font"></h2>
+        </div>
+        <div class="fonts-modal-body">
+            <p id="font-delete-msg" class="font-delete-msg"></p>
+            <div class="font-delete-actions">
+                <button id="font-delete-cancel" class="tool" type="button" data-i18n="hl_cancel"></button>
+                <button id="font-delete-confirm" class="tool strong danger" type="button" data-i18n="delete_font"></button>
+            </div>
+        </div>
     </dialog>
 
     <!-- Book Finished Celebration Modal -->
