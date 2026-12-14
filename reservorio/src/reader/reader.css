@@ -3885,6 +3885,7 @@ body:has(#reading:not([hidden])) {
     }
 
     #panel[data-pane="settings"] .set-row:has(.stepper) {
+        flex-wrap: nowrap;
         padding: 4px 0;
     }
 
@@ -3897,7 +3898,15 @@ body:has(#reading:not([hidden])) {
         font-size: 13.5px;
     }
 
+    #panel[data-pane="settings"] .set-row:has(.stepper) .set-label {
+        min-width: 0;
+        flex: 1 1 auto;
+        white-space: normal;
+        line-height: 1.2;
+    }
+
     #panel[data-pane="settings"] .stepper {
+        flex-shrink: 0;
         margin-top: 0;
         margin-inline-start: auto;
         padding: 2px;

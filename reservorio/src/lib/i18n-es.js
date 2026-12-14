@@ -238,7 +238,7 @@ export default {
   "turn_slide": "Deslizar",
   "turn_curl": "Doblar",
   "turn_fade": "Fundido",
-  "turn_scroll": "Desplazamiento",
+  "turn_scroll": "Despl.",
   "turn_reduced": "Tu sistema pide reducir el movimiento, así que las páginas cambian sin efecto.",
   "page_of": "Página $1 de $2",
   "page_of_chapter": "Página $1 de $2 en este capítulo",
