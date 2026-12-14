@@ -92,17 +92,18 @@ export function openPanel(which) {
   for (const [k, id] of Object.entries(PANES)) $(id).hidden = k !== which;
   for (const [k, id] of Object.entries(BUTTONS)) $(id).setAttribute('aria-expanded', String(k === which));
   $('panel-title').textContent = { toc: t('contents'), search: t('search'), marks: t('bookmarks'), hl: t('highlights'), settings: t('settings_title') }[which];
-  if (which === 'search') { $('q').focus(); $('q').select(); }
+  if (which === 'search') { $('q').focus({ preventScroll: true }); $('q').select(); }
   if (which === 'toc') {
     refreshTocPages();
     const cur = $('toc').querySelector('[aria-current="true"]') ?? $('toc').querySelector('button');
-    cur?.scrollIntoView({ block: 'center' });
-    cur?.focus();
+    const pane = $('toc-pane');
+    if (cur && pane) pane.scrollTop = Math.max(0, cur.offsetTop - pane.clientHeight / 2);
+    cur?.focus({ preventScroll: true });
   }
-  if (which === 'marks') ($('bookmarks').querySelector('.jump') ?? $('mark-add')).focus();
+  if (which === 'marks') ($('bookmarks').querySelector('.jump') ?? $('mark-add')).focus({ preventScroll: true });
   if (which === 'hl') {
     refreshHighlights();
-    ($('hl-list').querySelector('.jump') ?? $('panel-close')).focus();
+    ($('hl-list').querySelector('.jump') ?? $('panel-close')).focus({ preventScroll: true });
   }
   if (which === 'settings') {
     const s = $('settings');

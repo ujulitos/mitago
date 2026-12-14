@@ -3919,6 +3919,32 @@ body:has(#reading:not([hidden])) {
         max-width: 100%;
     }
 
+    #panel[data-pane="settings"] #seg-justify,
+    #panel[data-pane="settings"] #seg-theme,
+    #panel[data-pane="settings"] #seg-mode,
+    #panel[data-pane="settings"] #seg-spread,
+    #panel[data-pane="settings"] #seg-turn {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px;
+        width: 100%;
+    }
+
+    #panel[data-pane="settings"] #seg-justify button,
+    #panel[data-pane="settings"] #seg-justify.segmented button:nth-child(4),
+    #panel[data-pane="settings"] #seg-justify.segmented button:nth-child(5),
+    #panel[data-pane="settings"] #seg-theme button,
+    #panel[data-pane="settings"] #seg-theme.swatches button:nth-child(4),
+    #panel[data-pane="settings"] #seg-theme.swatches button:nth-child(5),
+    #panel[data-pane="settings"] #seg-mode button,
+    #panel[data-pane="settings"] #seg-spread button,
+    #panel[data-pane="settings"] #seg-turn button {
+        grid-column: span 1;
+        width: 100%;
+        min-width: 0;
+        justify-content: center;
+    }
+
     .reading-foot {
         height: auto;
         min-height: 44px;
