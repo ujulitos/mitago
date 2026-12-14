@@ -41,7 +41,6 @@ const FAMILIES = {
   condensed: '"Roboto Condensed", "Arial Narrow", sans-serif',
   source_sans: '"Source Sans 3", sans-serif',
   fira_condensed: '"Fira Sans Condensed", sans-serif',
-  atkinson: '"Atkinson Hyperlegible", sans-serif',
   noto_sans: '"Noto Sans", sans-serif',
   asap_condensed: '"Asap Condensed", sans-serif',
   sofia_condensed: '"Sofia Sans Condensed", sans-serif',
@@ -1439,7 +1438,7 @@ export function createView(el, book, loader, { mode = 'scroll', style = {}, onPo
     el.style.setProperty('--rp-pad-y', padYVh);
     el.parentElement?.style.setProperty('--rp-pad-y', padYVh);
     el.style.setProperty('--rp-max-width', `${s.maxWidth ?? 900}px`);
-    const fam = FAMILIES[s.fontFamily] ?? CUSTOM_FAMILIES.get(s.fontFamily) ?? (s.fontFamily === 'readable' ? FAMILIES.atkinson : FAMILIES.condensed);
+    const fam = FAMILIES[s.fontFamily] ?? CUSTOM_FAMILIES.get(s.fontFamily) ?? FAMILIES.condensed;
     const text = '.rp-body, .rp-body :not(code, kbd, samp, pre, pre *)';
     const justifyMode = normalizeJustify(s.justify);
     const justifyCss = {

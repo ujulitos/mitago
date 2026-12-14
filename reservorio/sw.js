@@ -1,7 +1,7 @@
 // PWA Service Worker for El Reservorio WebApp
 // Enables full 100% offline reading on any device (phone, tablet, computer)
 
-const CACHE_NAME = 'el-reservorio-pwa-v261';
+const CACHE_NAME = 'el-reservorio-pwa-v262';
 
 const STATIC_ASSETS = [
   './',
@@ -71,14 +71,6 @@ const STATIC_ASSETS = [
   './fonts/asap-condensed-normal-600-latin-ext.woff2',
   './fonts/asap-condensed-normal-700-latin.woff2',
   './fonts/asap-condensed-normal-700-latin-ext.woff2',
-  './fonts/atkinson-hyperlegible-italic-400-latin.woff2',
-  './fonts/atkinson-hyperlegible-italic-400-latin-ext.woff2',
-  './fonts/atkinson-hyperlegible-italic-700-latin.woff2',
-  './fonts/atkinson-hyperlegible-italic-700-latin-ext.woff2',
-  './fonts/atkinson-hyperlegible-normal-400-latin.woff2',
-  './fonts/atkinson-hyperlegible-normal-400-latin-ext.woff2',
-  './fonts/atkinson-hyperlegible-normal-700-latin.woff2',
-  './fonts/atkinson-hyperlegible-normal-700-latin-ext.woff2',
   './fonts/barlow-condensed-italic-400-latin.woff2',
   './fonts/barlow-condensed-italic-400-latin-ext.woff2',
   './fonts/barlow-condensed-italic-500-latin.woff2',

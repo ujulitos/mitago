@@ -787,8 +787,8 @@ function syncSettings() {
   up.disabled = s.fontSize >= SIZES.max;
   labelled(down, down.disabled ? t('smallest_size') : `${t('smaller_text')} (−)`);
   labelled(up, up.disabled ? t('largest_size') : `${t('larger_text')} (+)`);
-  const validFonts = new Set(['condensed', 'source_sans', 'fira_condensed', 'atkinson', 'noto_sans', 'asap_condensed', 'sofia_condensed', 'barlow_condensed', 'reddit_condensed']);
-  const activeFont = (validFonts.has(s.fontFamily) || hasCustomFont(s.fontFamily)) ? s.fontFamily : (s.fontFamily === 'readable' ? 'atkinson' : 'condensed');
+  const validFonts = new Set(['condensed', 'source_sans', 'fira_condensed', 'noto_sans', 'asap_condensed', 'sofia_condensed', 'barlow_condensed', 'reddit_condensed']);
+  const activeFont = (validFonts.has(s.fontFamily) || hasCustomFont(s.fontFamily)) ? s.fontFamily : 'condensed';
   segs.font?.set(activeFont);
 
   const wLvl = levelOfWeight(s.fontWeight);
@@ -1180,7 +1180,6 @@ function initSettings() {
     ['reddit_condensed', 'Reddit Sans Condensed', 'Reddit', '"Reddit Sans Condensed", sans-serif'],
     ['source_sans', 'Source Sans 3', 'Source', '"Source Sans 3", sans-serif'],
     ['noto_sans', 'Noto Sans', 'Noto', '"Noto Sans", sans-serif'],
-    ['atkinson', 'Atkinson Hyperlegible', 'Atkinson', '"Atkinson Hyperlegible", sans-serif'],
   ];
   let hiddenFonts = new Set();
   try {
@@ -1227,47 +1226,33 @@ function initSettings() {
   });
 
   const deleteFontOption = async (id, label) => {
-    if (id === 'condensed') return;
+    if (!hasCustomFont(id)) return;
     if (!(await confirmDeleteFontModal(label || id))) return;
-    if (hasCustomFont(id)) {
-      await store.deleteFont(id);
-      unregisterCustomFont(id, unregisterFontFamily);
-    } else {
-      hiddenFonts.add(id);
-      await saveHiddenFonts();
-    }
+    await store.deleteFont(id);
+    unregisterCustomFont(id, unregisterFontFamily);
     if (rp?.view?.style?.fontFamily === id) {
       await setStyle({ fontFamily: 'condensed' });
     }
     rebuildFontGroup();
   };
 
-  const restoreBuiltinFont = async (id) => {
-    if (!hiddenFonts.has(id)) return;
-    hiddenFonts.delete(id);
-    await saveHiddenFonts();
-    rebuildFontGroup();
-    if (rp?.view) await setStyle({ fontFamily: id });
-  };
-
   const rebuildFontGroup = () => {
-    const visibleBuiltins = baseFontOptions.filter(([v]) => v === 'condensed' || !hiddenFonts.has(v));
     const custom = getCustomFontList().map((f) => [
       f.id,
       f.name,
       f.name.length > 10 ? f.name.split(' ')[0] : f.name,
       `"${f.cssFamily}", serif`,
     ]);
-    const all = [...visibleBuiltins, ...custom];
+    const all = [...baseFontOptions, ...custom];
     segs.font = radioGroup($('seg-font'), all.map(([v, label, shortLabel, fontCss]) => ({
       value: v,
       label,
       content: [el('span', { style: `font-family:${fontCss}`, textContent: shortLabel })],
     })), (v) => setStyle({ fontFamily: v }));
-    // Attach inline delete button to every font except default Roboto Condensed ('condensed').
+    // Attach inline delete button only to user-added custom fonts (the 8 default fonts are permanent).
     for (const b of $('seg-font')?.querySelectorAll('button[data-value]') ?? []) {
       const val = b.dataset.value;
-      if (!val || val === 'condensed') continue;
+      if (!val || !hasCustomFont(val)) continue;
       b.classList.add('font-has-del');
       const del = labelled(el('span', { role: 'button', tabindex: '0', class: 'font-del-btn' }, icon('close', 14)), t('delete_font'));
       const onDel = (e) => {
@@ -1284,11 +1269,7 @@ function initSettings() {
     if (rp?.view?.style) syncSettings();
   };
   rebuildFontGroup();
-  initFontsModal(
-    rebuildFontGroup,
-    () => baseFontOptions.filter(([v]) => v !== 'condensed' && hiddenFonts.has(v)),
-    restoreBuiltinFont,
-  );
+  initFontsModal(rebuildFontGroup, () => [], () => {});
   wireStepper('weight-down', 'weight-up', bumpWeight);
   wireStepper('lh-down', 'lh-up', bumpLineHeight);
   const steps = (id, values, icons, key) => $(id) && radioGroup($(id), values.map((v, i) => ({
