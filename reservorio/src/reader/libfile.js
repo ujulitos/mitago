@@ -1,0 +1,66 @@
+// The library file (.readpane): a STORE-only ZIP of the original book files,
+// their covers and manifest.json. PURE: builds the manifest and plans a merge;
+// libio.js does the IndexedDB and Blob work.
+//
+// manifest.json:
+//   { format: 'readpane-library', version: 1, exportedAt, settings: { key: value },
+//     books: [{ meta, file, cover?, position?, bookmarks, highlights, stats?, settings? }] }
+// meta is the books record without its cover Blob; file/cover are entry names in the ZIP.
+
+import { mergeStats } from './stats.js';
+
+export const FORMAT = 'readpane-library';
+export const EXTENSION = 'readpane';
+
+/** A place as a stable string (key order does not matter). */
+function placeKey(v) {
+  if (v === null || typeof v !== 'object') return JSON.stringify(v);
+  if (Array.isArray(v)) return `[${v.map(placeKey).join(',')}]`;
+  return `{${Object.keys(v).sort().map((k) => `${k}:${placeKey(v[k])}`).join(',')}}`;
+}
+
+export class LibraryFileError extends Error {
+  constructor(code) { super(code); this.code = code; }
+}
+
+/** Throws LibraryFileError('not-library' | 'newer') for a manifest we cannot read. */
+function checkManifest(m) {
+  if (m?.format !== FORMAT || !Array.isArray(m.books)) throw new LibraryFileError('not-library');
+  if (m.version > 1) throw new LibraryFileError('newer');
+  return m;
+}
+
+/**
+ * What an import adds to the local library. local = { bookIds: Set, positions: Map,
+ * bookmarks: [], highlights: [], stats: Map, settingKeys: Set }.
+ * Books: by id, a book already here is kept. Positions: the newer updatedAt wins.
+ * Bookmarks: unique by book + place; highlights by book + start + end. Stats: merged.
+ * Settings (global): only those not set here.
+ */
+export function planImport(manifest, local) {
+  const m = checkManifest(manifest);
+  const plan = { books: [], positions: [], bookmarks: [], highlights: [], stats: [], settings: [], bytes: 0, kept: 0 };
+  const markKeys = new Set(local.bookmarks.map((b) => `${b.bookId}|${placeKey(b.pos)}`));
+  const hlKeys = new Set(local.highlights.map((h) => `${h.bookId}|${placeKey(h.start)}|${placeKey(h.end)}`));
+  for (const b of m.books) {
+    const id = b.meta?.id;
+    if (!id || !b.file) continue;
+    if (local.bookIds.has(id)) plan.kept++;
+    else { plan.books.push(b); plan.bytes += b.meta.size ?? 0; }
+    const here = local.positions.get(id);
+    if (b.position && (!here || (b.position.updatedAt ?? 0) > (here.updatedAt ?? 0))) plan.positions.push({ ...b.position, bookId: id });
+    for (const mk of b.bookmarks ?? []) {
+      const key = `${id}|${placeKey(mk.pos)}`;
+      if (!markKeys.has(key)) { markKeys.add(key); plan.bookmarks.push({ ...mk, bookId: id }); }
+    }
+    for (const h of b.highlights ?? []) {
+      const key = `${id}|${placeKey(h.start)}|${placeKey(h.end)}`;
+      if (!hlKeys.has(key)) { hlKeys.add(key); plan.highlights.push({ ...h, bookId: id }); }
+    }
+    if (b.stats) plan.stats.push({ ...mergeStats(local.stats.get(id), { ...b.stats, bookId: id }), bookId: id });
+  }
+  for (const [key, value] of Object.entries(m.settings ?? {})) {
+    if (!key.startsWith('book:') && !local.settingKeys.has(key)) plan.settings.push({ key, value });
+  }
+  return plan;
+}
