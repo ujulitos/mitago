@@ -93,12 +93,11 @@ export function openPanel(which) {
   for (const [k, id] of Object.entries(BUTTONS)) $(id).setAttribute('aria-expanded', String(k === which));
   $('panel-title').textContent = { toc: t('contents'), search: t('search'), marks: t('bookmarks'), hl: t('highlights'), settings: t('settings_title') }[which];
   if (which === 'search') {
-    setTimeout(() => {
-      if (!panel.hidden && panel.dataset.pane === 'search' && !panel.classList.contains('panel-out')) {
-        $('q')?.focus({ preventScroll: true });
-        $('q')?.select();
-      }
-    }, 190);
+    const q = $('q');
+    if (q) {
+      q.focus({ preventScroll: true });
+      if (q.value) q.select();
+    }
   }
   if (which === 'toc') {
     refreshTocPages();
