@@ -160,6 +160,7 @@ export default {
   "largest_size": "Ya es el tamaño más grande",
   "font": "Fuente",
   "manage_fonts": "Fuentes personalizadas",
+  "add_font_btn": "Agregar",
   "google_fonts_placeholder": "Buscar en Google Fonts (ej. Literata)",
   "preview_font": "Ver",
   "download_font": "Descargar",

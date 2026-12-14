@@ -163,6 +163,7 @@ export default {
 "largest_size": "Already the largest size",
 "font": "Font",
 "manage_fonts": "Custom fonts",
+"add_font_btn": "Add",
 "google_fonts_placeholder": "Search Google Fonts (e.g. Literata)",
 "preview_font": "Preview",
 "download_font": "Download",

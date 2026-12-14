@@ -978,6 +978,8 @@ function initFontsModal(rebuildFontGroup, getHiddenBuiltins, restoreBuiltinFont)
   const closeBtn = $('fonts-modal-close');
   const form = $('fonts-google-form');
   const input = $('fonts-google-input');
+  const clearBtn = $('fonts-search-clear');
+  const searchIcon = $('fonts-search-icon');
   const previewBtn = $('fonts-google-btn');
   const statusEl = $('fonts-status');
   const previewWrap = $('fonts-preview');
@@ -987,8 +989,14 @@ function initFontsModal(rebuildFontGroup, getHiddenBuiltins, restoreBuiltinFont)
   const catalogEl = $('fonts-catalog');
   if (!btn || !dialog) return;
 
-  btn.replaceChildren(icon('plus', 15));
+  btn.replaceChildren(icon('plus', 16), el('span', { textContent: t('add_font_btn') }));
   closeBtn?.replaceChildren(icon('close', 18));
+  searchIcon?.replaceChildren(icon('search', 16));
+  clearBtn?.replaceChildren(icon('close', 14));
+
+  const syncClearBtn = () => {
+    if (clearBtn) clearBtn.hidden = !(input?.value || '').length;
+  };
 
   const setStatus = (msg, isError = false) => {
     if (!statusEl) return;
@@ -1098,10 +1106,10 @@ function initFontsModal(rebuildFontGroup, getHiddenBuiltins, restoreBuiltinFont)
     catalogEl.replaceChildren(...matches.map((name) => {
       const hiddenEntry = hiddenBuiltins.find(([, label]) => label.toLowerCase() === name.toLowerCase());
       const installed = !hiddenEntry && installedNames.has(name.toLowerCase());
-      const b = el('button', { type: 'button', textContent: name });
       if (installed) {
-        b.classList.add('is-installed');
+        return el('span', { class: 'fonts-catalog-installed', textContent: name });
       }
+      const b = el('button', { type: 'button', textContent: name });
       b.addEventListener('click', () => {
         if (hiddenEntry) {
           restoreBuiltinFont(hiddenEntry[0]);
@@ -1109,19 +1117,8 @@ function initFontsModal(rebuildFontGroup, getHiddenBuiltins, restoreBuiltinFont)
           setStatus(t('fonts_added', hiddenEntry[1]));
           return;
         }
-        if (installed) {
-          const existing = getCustomFontList().find((f) => f.name.toLowerCase() === name.toLowerCase());
-          if (existing) {
-            currentPreview = existing.name;
-            if (previewName) previewName.textContent = existing.name;
-            if (previewSample) previewSample.style.fontFamily = `"${existing.cssFamily}", serif`;
-            if (previewWrap) previewWrap.hidden = false;
-            if (previewDlBtn) { previewDlBtn.hidden = true; previewDlBtn.disabled = true; }
-            setStatus('');
-            return;
-          }
-        }
         if (input) input.value = name;
+        syncClearBtn();
         handlePreview(name);
       });
       return b;
@@ -1134,6 +1131,7 @@ function initFontsModal(rebuildFontGroup, getHiddenBuiltins, restoreBuiltinFont)
     const offline = navigator.onLine === false;
     setStatus(offline ? t('fonts_offline') : '', offline);
     if (input) input.value = '';
+    syncClearBtn();
     renderCatalog();
     if (!dialog.open) dialog.showModal();
     if (!offline && !directory.length) {
@@ -1149,7 +1147,16 @@ function initFontsModal(rebuildFontGroup, getHiddenBuiltins, restoreBuiltinFont)
 
   input?.addEventListener('input', () => {
     setStatus('');
+    syncClearBtn();
     renderCatalog();
+  });
+
+  clearBtn?.addEventListener('click', () => {
+    if (input) input.value = '';
+    syncClearBtn();
+    setStatus('');
+    renderCatalog();
+    input?.focus({ preventScroll: true });
   });
 
   form?.addEventListener('submit', (e) => {
@@ -1975,6 +1982,7 @@ export function teardownReadingView() {
     if ($(id)) $(id).textContent = '';
   }
   if ($('q')) $('q').value = '';
+  if ($('search-clear')) $('search-clear').hidden = true;
   if ($('search-back')) $('search-back').hidden = true;
   if ($('search-progress')) $('search-progress').hidden = true;
   if ($('search-fill')) $('search-fill').style.width = '';
@@ -2075,6 +2083,20 @@ export function initReading(state, deps) {
   $('panel-close').addEventListener('click', () => closePanel());
   $('mark-add').addEventListener('click', () => addBookmark());
   $('search-form').addEventListener('submit', (e) => { e.preventDefault(); runSearch($('q').value); });
+  const searchClear = $('search-clear');
+  if (searchClear) {
+    searchClear.replaceChildren(icon('close', 14));
+    const syncSearchClear = () => { searchClear.hidden = !($('q')?.value || '').length; };
+    $('q').addEventListener('input', syncSearchClear);
+    searchClear.addEventListener('click', () => {
+      $('q').value = '';
+      syncSearchClear();
+      $('results')?.replaceChildren();
+      if ($('search-status')) $('search-status').textContent = '';
+      highlightHit(null);
+      $('q').focus({ preventScroll: true });
+    });
+  }
   $('q').addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); $('results').querySelector('button')?.focus(); }
   });

@@ -341,9 +341,10 @@
             </nav>
 
             <div id="search-pane" class="pane" hidden>
-                <form id="search-form" class="search-box" role="search">
-                    <span id="search-icon" aria-hidden="true"></span>
+                <form id="search-form" class="shelf-search-bar fonts-search-bar" role="search">
+                    <span class="shelf-search-icon" id="search-icon" aria-hidden="true"></span>
                     <input id="q" type="search" autocomplete="off" spellcheck="false" data-i18n-placeholder="search_placeholder" data-i18n-aria="search_placeholder">
+                    <button id="search-clear" class="icon-btn shelf-search-clear" type="button" hidden data-i18n-aria="dismiss" data-i18n-title="dismiss"></button>
                 </form>
                 <div id="search-progress" class="search-progress" hidden>
                     <div class="search-fill" id="search-fill"></div>
@@ -453,7 +454,11 @@
         </div>
         <div class="fonts-modal-body">
             <form id="fonts-google-form" class="fonts-google-form" role="search">
-                <input id="fonts-google-input" type="search" autocomplete="off" spellcheck="false" data-i18n-placeholder="google_fonts_placeholder" data-i18n-aria="google_fonts_placeholder">
+                <div class="shelf-search-bar fonts-search-bar">
+                    <span class="shelf-search-icon" id="fonts-search-icon" aria-hidden="true"></span>
+                    <input id="fonts-google-input" type="search" autocomplete="off" spellcheck="false" data-i18n-placeholder="google_fonts_placeholder" data-i18n-aria="google_fonts_placeholder">
+                    <button id="fonts-search-clear" class="icon-btn shelf-search-clear" type="button" hidden data-i18n-aria="dismiss" data-i18n-title="dismiss"></button>
+                </div>
             </form>
             <p id="fonts-status" class="fonts-status" role="status" hidden></p>
             <div id="fonts-preview" class="fonts-preview" hidden>

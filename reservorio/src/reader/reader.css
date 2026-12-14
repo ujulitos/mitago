@@ -3386,22 +3386,32 @@ body:has(#reading:not([hidden])) {
 }
 
 .set-add-btn {
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
-    border: 1px solid var(--line);
-    background: var(--card);
+    height: 34px;
+    padding: 0 12px;
+    gap: 6px;
+    border-radius: 12px;
+    border: 2px dashed color-mix(in srgb, var(--rp-progress, salmon) 48%, var(--panel-line, var(--line)));
+    background: color-mix(in srgb, var(--rp-progress, salmon) 10%, var(--card));
     color: var(--ink);
+    font-size: 13px;
+    font-weight: 600;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 0;
     cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
     -webkit-tap-highlight-color: transparent;
 }
 
+.set-add-btn:hover {
+    background: color-mix(in srgb, var(--rp-progress, salmon) 20%, var(--card));
+    border-color: var(--rp-progress, salmon);
+}
+
 .set-add-btn:active {
-    background: color-mix(in srgb, var(--ink) 14%, transparent);
+    transform: scale(0.98);
+    background: color-mix(in srgb, var(--rp-progress, salmon) 20%, var(--card));
+    border-color: var(--rp-progress, salmon);
 }
 
 .fonts-modal {
@@ -3455,26 +3465,26 @@ body:has(#reading:not([hidden])) {
     gap: 8px;
 }
 
-.fonts-google-form input {
-    flex: 1;
-    min-width: 0;
-    height: 38px;
-    padding: 0 14px;
-    border: 1px solid var(--line);
-    border-radius: 19px;
+.fonts-search-bar,
+#search-form.shelf-search-bar {
+    flex: none;
+    max-width: none;
     background: var(--paper);
-    color: var(--ink);
-    font-size: 14px;
-    outline: none;
+}
+
+#panel .shelf-search-clear {
+    width: 24px;
+    height: 24px;
+}
+
+#panel .shelf-search-clear svg {
+    width: 14px;
+    height: 14px;
 }
 
 .fonts-modal .tool {
     border-radius: 999px;
     padding-inline: 14px;
-}
-
-.fonts-google-form input:focus {
-    border-color: var(--focus);
 }
 
 .fonts-status {
@@ -3511,13 +3521,18 @@ body:has(#reading:not([hidden])) {
     cursor: default;
 }
 
-.fonts-catalog button.is-installed {
-    opacity: 1;
-    cursor: pointer;
+.fonts-catalog-installed {
+    display: inline-flex;
+    align-items: center;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
     color: var(--ok, #137333);
     background: color-mix(in srgb, var(--ok, #137333) 14%, transparent);
-    border-color: color-mix(in srgb, var(--ok, #137333) 32%, transparent);
-    font-weight: 600;
+    border: 1px solid color-mix(in srgb, var(--ok, #137333) 32%, transparent);
+    user-select: none;
 }
 
 .font-delete-modal {
