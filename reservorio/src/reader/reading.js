@@ -73,7 +73,7 @@ function resetPanelDragState({ clearNoAnim = false } = {}) {
     panel.removeEventListener('transitionend', panelTransitionHandler);
     panelTransitionHandler = null;
   }
-  panel.classList.remove('dragging', 'snapping', 'closing');
+  panel.classList.remove('dragging', 'snapping', 'closing', 'panel-out');
   if (clearNoAnim) panel.classList.remove('no-anim');
   panel.style.transform = '';
   panel.style.opacity = '';
@@ -81,7 +81,7 @@ function resetPanelDragState({ clearNoAnim = false } = {}) {
 
 export function openPanel(which) {
   const panel = $('panel');
-  if (!panel.hidden && !panel.classList.contains('closing') && panel.dataset.pane === which) {
+  if (!panel.hidden && !panel.classList.contains('closing') && !panel.classList.contains('panel-out') && panel.dataset.pane === which) {
     if (which === 'search') $('q').focus();
     return;
   }
@@ -116,17 +116,30 @@ export function openPanel(which) {
   }
 }
 
+let panelOutToken = 0;
 export function closePanel(restore = true) {
   const panel = $('panel');
-  if (!panel || panel.hidden) return false;
+  if (!panel || panel.hidden || panel.classList.contains('panel-out')) return false;
   resetPanelDragState({ clearNoAnim: true });
-  const s = $('settings');
-  if (s) s.scrollTop = 0;
-  panel.hidden = true;
   for (const id of Object.values(BUTTONS)) $(id).setAttribute('aria-expanded', 'false');
-  if (restore) (lastFocus?.isConnected ? lastFocus : $('view')).focus();
+  if (restore) (lastFocus?.isConnected ? lastFocus : $('view')).focus({ preventScroll: true });
+  const token = ++panelOutToken;
+  const finish = () => {
+    if (token !== panelOutToken || !panel.classList.contains('panel-out')) return;
+    panel.classList.remove('panel-out');
+    const s = $('settings');
+    if (s) s.scrollTop = 0;
+    panel.hidden = true;
+  };
+  if (reducedMotionPref()) { panel.classList.add('panel-out'); finish(); return true; }
+  // Slide out at the same speed as the top bar (180ms), then hide.
+  void panel.offsetWidth;
+  panel.classList.add('panel-out');
+  panel.addEventListener('transitionend', (e) => { if (e.target === panel) finish(); }, { once: true });
+  setTimeout(finish, 220);
   return true;
 }
+const reducedMotionPref = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 
 function initPanelSwipeClose() {
   const panel = $('panel');

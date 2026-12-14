@@ -544,7 +544,7 @@ button.primary:hover {
     border-right: 1px solid var(--panel-line, var(--line));
     box-shadow: 12px 0 36px rgba(0, 0, 0, 0.28);
     transform: translateX(-100%);
-    transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+    transition: transform 180ms ease-in-out;
     overflow-y: auto;
     overscroll-behavior: contain;
     touch-action: pan-y;
@@ -2830,21 +2830,31 @@ body:has(#reading:not([hidden])) {
     border-inline-start: 1px solid var(--line);
     box-shadow: var(--shadow);
     touch-action: pan-y;
-    animation: panel-in 160ms ease-out;
+    animation: panel-in 180ms ease-in-out;
 }
 
+/* Same timing as the top bar (#bar): 180ms ease-in-out, sliding fully in/out from the edge. */
 @keyframes panel-in {
     from {
-        transform: translateX(16px);
-        opacity: 0;
+        transform: translateX(100%);
     }
 }
 
 @keyframes panel-in-rtl {
     from {
-        transform: translateX(-16px);
-        opacity: 0;
+        transform: translateX(-100%);
     }
+}
+
+.panel.panel-out {
+    animation: none;
+    transform: translateX(100%);
+    transition: transform 180ms ease-in-out;
+    pointer-events: none;
+}
+
+:root[dir="rtl"] .panel.panel-out {
+    transform: translateX(-100%);
 }
 
 :root[dir="rtl"] .panel {
@@ -2865,7 +2875,7 @@ body:has(#reading:not([hidden])) {
 .panel.snapping,
 .panel.closing {
     animation: none;
-    transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+    transition: transform 180ms ease-in-out;
 }
 
 .panel-head {
@@ -3850,6 +3860,65 @@ body:has(#reading:not([hidden])) {
         padding: 10px calc(16px + max(env(safe-area-inset-right, 0px), var(--safe-right, 0px))) calc(24px + max(env(safe-area-inset-bottom, 0px), var(--safe-bottom, 0px))) 16px;
     }
 
+    /* Phone: reading settings open from the right over 2/3 of the width, so 1/3 of the page stays visible. */
+    #panel[data-pane="settings"] {
+        width: 66.667vw;
+    }
+
+    #panel[data-pane="settings"] .panel-head {
+        padding-inline: 14px calc(4px + max(env(safe-area-inset-right, 0px), var(--safe-right, 0px)));
+    }
+
+    #panel[data-pane="settings"] .panel-head h2 {
+        font-size: 16px;
+    }
+
+    #panel[data-pane="settings"] #settings.pane {
+        gap: 0;
+        padding: 2px calc(12px + max(env(safe-area-inset-right, 0px), var(--safe-right, 0px))) calc(16px + max(env(safe-area-inset-bottom, 0px), var(--safe-bottom, 0px))) 12px;
+    }
+
+    #panel[data-pane="settings"] .set-row {
+        min-height: 44px;
+        gap: 4px 8px;
+        flex-wrap: wrap;
+    }
+
+    #panel[data-pane="settings"] .set-row:has(.stepper) {
+        padding: 4px 0;
+    }
+
+    #panel[data-pane="settings"] .set-row.col {
+        gap: 6px;
+        padding: 8px 0;
+    }
+
+    #panel[data-pane="settings"] .set-label {
+        font-size: 13.5px;
+    }
+
+    #panel[data-pane="settings"] .stepper {
+        margin-top: 0;
+        margin-inline-start: auto;
+        padding: 2px;
+        gap: 2px;
+    }
+
+    #panel[data-pane="settings"] .stepper .icon-btn {
+        width: 32px;
+        height: 32px;
+    }
+
+    #panel[data-pane="settings"] .stepper output {
+        min-width: 36px;
+        font-size: 15px;
+    }
+
+    #panel[data-pane="settings"] .segmented {
+        flex-wrap: wrap;
+        max-width: 100%;
+    }
+
     .reading-foot {
         height: auto;
         min-height: 44px;
@@ -4141,11 +4210,11 @@ body:has(#reading:not([hidden])) {
 
 #bar,
 #rail {
-    transition: opacity 180ms ease, transform 180ms ease, visibility 180ms;
+    transition: opacity 180ms ease-in-out, transform 180ms ease-in-out, visibility 180ms;
 }
 
 #analog-clock {
-    transition: transform 180ms ease;
+    transition: transform 180ms ease-in-out;
 }
 
 #reading:not(.mobile-ui-visible) #bar {
