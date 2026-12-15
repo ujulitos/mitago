@@ -2846,6 +2846,17 @@ body:has(#reading:not([hidden])) {
     }
 }
 
+/* Search opens with a fast fade at x=0 so iOS keyboard focus never pans the viewport horizontally. */
+@keyframes panel-fade-in {
+    from {
+        opacity: 0;
+    }
+}
+
+#panel[data-pane="search"] {
+    animation: panel-fade-in 120ms ease-out;
+}
+
 .panel.panel-out {
     animation: none;
     transform: translateX(100%);
