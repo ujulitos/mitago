@@ -1127,16 +1127,38 @@ function initFontsModal(rebuildFontGroup, getHiddenBuiltins, restoreBuiltinFont)
     }));
   };
 
+  const syncOnlineUi = () => {
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (form) form.hidden = offline;
+    if (catalogEl) catalogEl.hidden = offline;
+    if (offline && previewWrap) previewWrap.hidden = true;
+    setStatus(offline ? t('fonts_offline') : '', offline);
+    return offline;
+  };
+
   btn.addEventListener('click', () => {
     currentPreview = '';
     if (previewWrap) previewWrap.hidden = true;
-    const offline = navigator.onLine === false;
-    setStatus(offline ? t('fonts_offline') : '', offline);
+    const offline = syncOnlineUi();
     if (input) input.value = '';
     syncClearBtn();
     renderCatalog();
     if (!dialog.open) dialog.showModal();
     if (!offline && !directory.length) {
+      loadGoogleFontDirectory().then((list) => {
+        directory = list;
+        if ((input?.value || '').trim()) renderCatalog();
+      }).catch(() => {});
+    }
+  });
+
+  window.addEventListener('offline', () => {
+    if (dialog.open) syncOnlineUi();
+  });
+  window.addEventListener('online', () => {
+    if (!dialog.open) return;
+    syncOnlineUi();
+    if (!directory.length) {
       loadGoogleFontDirectory().then((list) => {
         directory = list;
         if ((input?.value || '').trim()) renderCatalog();
