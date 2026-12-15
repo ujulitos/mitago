@@ -126,25 +126,27 @@ export function openPanel(which) {
 }
 
 let panelOutToken = 0;
-export function closePanel(restore = true) {
+export function closePanel(restore = true, { immediate = false } = {}) {
   const panel = $('panel');
   if (!panel || panel.hidden || panel.classList.contains('panel-out')) return false;
+  const alreadyOffscreen = immediate || panel.classList.contains('closing');
   resetPanelDragState({ clearNoAnim: true });
   for (const id of Object.values(BUTTONS)) $(id).setAttribute('aria-expanded', 'false');
   if (restore) (lastFocus?.isConnected ? lastFocus : $('view')).focus({ preventScroll: true });
   const token = ++panelOutToken;
   const finish = () => {
-    if (token !== panelOutToken || !panel.classList.contains('panel-out')) return;
+    if (token !== panelOutToken) return;
+    panel.hidden = true;
     panel.classList.remove('panel-out');
     const s = $('settings');
     if (s) s.scrollTop = 0;
-    panel.hidden = true;
   };
-  if (reducedMotionPref()) { panel.classList.add('panel-out'); finish(); return true; }
-  // Slide out at the same speed as the top bar (180ms), then hide.
+  if (alreadyOffscreen || reducedMotionPref()) { finish(); return true; }
+  // Slide out smoothly at the same speed as #bar (180ms), then hide.
+  panel.classList.add('no-anim');
   void panel.offsetWidth;
   panel.classList.add('panel-out');
-  panel.addEventListener('transitionend', (e) => { if (e.target === panel) finish(); }, { once: true });
+  panel.addEventListener('transitionend', (e) => { if (e.target === panel && e.propertyName === 'transform') finish(); }, { once: true });
   setTimeout(finish, 220);
   return true;
 }
@@ -243,7 +245,7 @@ function initPanelSwipeClose() {
       void panel.offsetWidth;
       panel.style.transform = `translate3d(${cur.panelW}px, 0, 0)`;
       waitTransformEnd(() => {
-        if (panel.classList.contains('closing')) closePanel();
+        if (panel.classList.contains('closing')) closePanel(true, { immediate: true });
       });
       return;
     }
